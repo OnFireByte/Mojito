@@ -169,8 +169,20 @@ pub fn run_child() {
             .standard_menus()
             .init(move || SettingsState::new(store))
             // A process spawned from another app gets no activation
-            // ceremony; take focus once the window exists.
-            .on_ready(|_| platform::status_item::activate_self());
+            // ceremony; take focus once the window exists. winit registers its
+            // own class without an icon, so give the taskbar button the same
+            // icon the executable carries.
+            .on_ready(|window| {
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = window.with_raw_handle(|handle| {
+                        if let raw_window_handle::RawWindowHandle::Win32(native) = handle.as_raw() {
+                            mojito_windows::shell::status_item::set_window_icon(native.hwnd.get());
+                        }
+                    });
+                }
+                platform::status_item::activate_self();
+            });
         vec![
             WindowSpec::from_app("settings", app)
                 .configured_options(crate::app_spec::settings_window_options()),

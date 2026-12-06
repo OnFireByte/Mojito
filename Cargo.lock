@@ -1080,6 +1080,7 @@ dependencies = [
  "mojito-core",
  "mojito-macos",
  "mojito-windows",
+ "raw-window-handle",
  "rune",
  "rune-kit",
  "rune-theme-opencode",
