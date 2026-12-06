@@ -4,14 +4,13 @@
 //! hook consumes Caps Lock while capture is on, so restoring it is a single
 //! atomic switch and a reboot is never needed. Turning capture off passes the
 //! key through untouched, including its normal Caps Lock toggle.
+use crate::win32::*;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mojito_core::PhysicalKey;
 use mojito_core::lifecycle::Remap;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_CAPITAL,
-};
+
 
 /// The canonical engine key that Caps Lock stands in for. The engine sees F18
 /// on macOS for the same reason: it is a real key position with no system
@@ -46,7 +45,7 @@ pub fn set_local(enabled: bool) {
 /// injected press: the hook ignores injected input, so the system handles it.
 fn clear_caps_if_on() {
     // SAFETY: read-only toggle-state query.
-    let on = unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
+    let on = { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
     if !on {
         return;
     }
@@ -64,7 +63,7 @@ fn clear_caps_if_on() {
     };
     let events = [event(true), event(false)];
     // SAFETY: two initialized keyboard INPUT structures.
-    unsafe {
+    {
         SendInput(2, events.as_ptr(), size_of::<INPUT>() as i32);
     }
 }

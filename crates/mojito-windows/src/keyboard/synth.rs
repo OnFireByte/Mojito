@@ -5,12 +5,11 @@
 //! marker; the hook ignores them so the engine never consumes its own output.
 //! Modifier flags need no synthesis: real Shift/Ctrl/Alt keys are still down
 //! when the injected arrow arrives, so Windows composes the same chord.
+use crate::win32::*;
 
 use mojito_core::PhysicalKey;
 use mojito_core::engine::SynthKey;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, SendInput,
-};
+
 
 use super::keymap;
 
@@ -36,7 +35,7 @@ pub fn post(key: &SynthKey) {
     };
     // SAFETY: one initialized INPUT of the keyboard variety; the size matches
     // the structure the API expects.
-    unsafe {
+    {
         SendInput(1, &input, size_of::<INPUT>() as i32);
     }
 }

@@ -6,11 +6,11 @@
 //! wake, and `SendInput` output is recognized by its marker and ignored.
 //! Unlike macOS there are no per-process tap objects to re-create; a low-level
 //! hook stays installed until it is removed.
+use crate::win32::*;
 
 use std::cell::RefCell;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -19,17 +19,12 @@ use std::time::Duration;
 use mojito_core::bridge::{Job, UiMsg};
 use mojito_core::engine::Mono;
 use mojito_core::{Action, Engine, ModifierFlags, PhysicalKey, RawKey};
-use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CAPITAL;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN,
-    WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
-};
+
+
+
+
+
+
 
 use super::caps::{self, META_KEY};
 use super::{keymap, synth};
@@ -48,7 +43,6 @@ const WM_HOOK_CANCEL: u32 = WM_APP + 2;
 const WM_HOOK_RESET: u32 = WM_APP + 3;
 
 static HOOK_TID: AtomicU32 = AtomicU32::new(0);
-static HOOK_HANDLE: AtomicUsize = AtomicUsize::new(0);
 static WORKER: Mutex<Option<thread::JoinHandle<()>>> = Mutex::new(None);
 
 struct TapThread {
@@ -89,7 +83,7 @@ pub fn stop() {
     let tid = HOOK_TID.swap(0, Ordering::AcqRel);
     if tid != 0 {
         // SAFETY: the thread id belongs to our message-loop thread.
-        unsafe {
+        {
             PostThreadMessageW(tid, WM_QUIT, 0, 0);
         }
     }
@@ -105,7 +99,7 @@ pub fn post_key(key: PhysicalKey, down: bool) {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: posting a private message to a live thread of this process.
-        unsafe {
+        {
             PostThreadMessageW(tid, WM_HOOK_FEED, key.0 as usize, down as isize);
         }
     }
@@ -115,7 +109,7 @@ pub fn post_cancel() {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: as above.
-        unsafe {
+        {
             PostThreadMessageW(tid, WM_HOOK_CANCEL, 0, 0);
         }
     }
@@ -125,7 +119,7 @@ pub fn post_reset() {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: as above.
-        unsafe {
+        {
             PostThreadMessageW(tid, WM_HOOK_RESET, 0, 0);
         }
     }
@@ -136,21 +130,15 @@ pub fn is_running() -> bool {
 }
 
 fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
-    // SAFETY: the module handle is only used to give the hook procedure an
-    // identity; low-level hooks run in this process.
-    let module = unsafe { GetModuleHandleW(ptr::null()) };
-    // SAFETY: a low-level hook is delivered to this thread's message loop and
-    // the callback has the documented shape.
-    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0) };
+    let hook = crate::win32::install_keyboard_hook(key_event);
     if hook.is_null() {
-        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        let error = crate::win32::GetLastError();
         let _ = ready.send(Err(format!(
             "SetWindowsHookExW(WH_KEYBOARD_LL) failed with error {error}"
         )));
         return;
     }
-    HOOK_HANDLE.store(hook as usize, Ordering::Release);
-    let tid = unsafe { GetCurrentThreadId() };
+    let tid = GetCurrentThreadId();
     HOOK_TID.store(tid, Ordering::Release);
     TAP.with_borrow_mut(|slot| {
         *slot = Some(TapThread {
@@ -165,14 +153,14 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
     // `PostThreadMessageW` from the main thread cannot race the first GetMessage.
     let mut msg = MSG::default();
     // SAFETY: a valid MSG out-pointer and no filters; PM_NOREMOVE keeps it queued.
-    unsafe {
+    {
         PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_NOREMOVE);
     }
     let _ = ready.send(Ok(()));
 
     loop {
         // SAFETY: `msg` is a valid MSG; no window filter.
-        let result = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
+        let result = { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
         if result <= 0 {
             break;
         }
@@ -198,7 +186,7 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
             WM_QUIT => break,
             _ => {
                 // SAFETY: standard message dispatch for unrelated messages.
-                unsafe {
+                {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -207,11 +195,10 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
     }
 
     // SAFETY: unhooking the handle this thread installed.
-    unsafe {
+    {
         UnhookWindowsHookEx(hook);
     }
     HOOK_TID.store(0, Ordering::Release);
-    HOOK_HANDLE.store(0, Ordering::Release);
     TAP.with_borrow_mut(|slot| *slot = None);
 }
 
@@ -241,49 +228,21 @@ fn reset_engine() {
     });
 }
 
-unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code != HC_ACTION as i32 {
-        return call_next(code, wparam, lparam);
-    }
-    let decision = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: the hook contract guarantees a live KBDLLHOOKSTRUCT when
-        // nCode is HC_ACTION.
-        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-        handle(info, wparam as u32)
-    }));
-    match decision {
-        Ok(Some(true)) => call_next(code, wparam, lparam),
-        Ok(Some(false)) => 1,
-        Ok(None) => call_next(code, wparam, lparam),
-        Err(_) => {
-            // Never unwind into the system's hook dispatcher.
-            std::process::abort();
-        }
-    }
-}
-
-fn call_next(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let hook = HOOK_HANDLE.load(Ordering::Relaxed) as HHOOK;
-    // SAFETY: forwarding to the next hook in the chain, per the hook contract.
-    unsafe { CallNextHookEx(hook, code, wparam, lparam) }
-}
-
 /// Some(true) = pass, Some(false) = swallow, None = no engine state.
-fn handle(info: &KBDLLHOOKSTRUCT, message: u32) -> Option<bool> {
-    if info.dwExtraInfo == synth::MARKER {
+fn key_event(info: crate::win32::KeyInfo, down: bool) -> Option<bool> {
+    handle(info, down)
+}
+
+fn handle(info: crate::win32::KeyInfo, down: bool) -> Option<bool> {
+    if info.extra_info == synth::MARKER {
         return Some(true);
     }
-    if info.flags & LLKHF_INJECTED != 0 {
+    if info.injected {
         // Foreign injected keys (automation, driver remaps) are app input.
         return Some(true);
     }
-    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
-    let up = matches!(message, WM_KEYUP | WM_SYSKEYUP);
-    if !down && !up {
-        return Some(true);
-    }
-    let vk = info.vkCode as u16;
-    let extended = info.flags & LLKHF_EXTENDED != 0;
+    let vk = info.vk;
+    let extended = info.extended;
 
     TAP.with_borrow_mut(|slot| {
         let tap = slot.as_mut()?;
@@ -315,7 +274,7 @@ fn handle(info: &KBDLLHOOKSTRUCT, message: u32) -> Option<bool> {
             return Some(tap.perform(actions));
         }
 
-        let Some(key) = keymap::physical(vk, info.scanCode as u16, extended) else {
+        let Some(key) = keymap::physical(vk, info.scan, extended) else {
             // A key the engine has no position for: silent during a Caps
             // hold unless it is a system chord, transparent otherwise.
             if tap.meta_down && !tap.flags.intersects(chord_flags()) {
@@ -372,14 +331,14 @@ fn now() -> Mono {
     let freq = *FREQ.get_or_init(|| {
         let mut value = 0;
         // SAFETY: out-pointer to a local i64.
-        unsafe {
+        {
             QueryPerformanceFrequency(&mut value);
         }
         value.max(1)
     });
     let mut counter = 0;
     // SAFETY: out-pointer to a local i64.
-    unsafe {
+    {
         QueryPerformanceCounter(&mut counter);
     }
     Mono(((counter as u128 * 1_000_000_000u128) / freq as u128) as u64)

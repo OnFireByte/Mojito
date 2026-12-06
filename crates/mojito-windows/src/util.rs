@@ -1,10 +1,6 @@
 //! Small Win32 helpers shared by the backend modules.
+use crate::win32::*;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetWindow, IsWindowVisible};
 
 /// A NUL-terminated UTF-16 buffer for Win32 W APIs.
 pub fn wide(text: &str) -> Vec<u16> {
@@ -22,8 +18,8 @@ pub fn from_wide(text: &[u16]) -> String {
 pub fn window_pid(hwnd: HWND) -> u32 {
     let mut pid = 0;
     // SAFETY: out-pointer to a local u32.
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, &mut pid);
+    {
+        crate::win32::GetWindowThreadProcessId(hwnd, &mut pid);
     }
     pid
 }
@@ -35,7 +31,7 @@ pub fn is_app_window(hwnd: HWND) -> bool {
         return false;
     }
     // SAFETY: ordinary window queries.
-    unsafe { IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() }
+    IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null()
 }
 
 /// The full executable path of a process. Requires only
@@ -44,7 +40,7 @@ pub fn is_app_window(hwnd: HWND) -> bool {
 pub fn process_path(pid: u32) -> Option<String> {
     // SAFETY: OpenProcess returns INVALID_HANDLE_VALUE or null on failure, and
     // the handle is closed exactly once.
-    unsafe {
+    {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
             return None;

@@ -5,18 +5,16 @@
 //! launched with the shell. Activation restores a minimized window and uses
 //! the AttachThreadInput escape hatch when Windows refuses foreground
 //! hand-off from a background process.
+use crate::win32::*;
 
 use std::ptr;
 use std::time::{Duration, Instant};
 
 use mojito_core::AppRef;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId, GetProcessId};
-use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetForegroundWindow, IsIconic, SW_RESTORE, SW_SHOW,
-    SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
-};
+
+
+
+
 
 use crate::util;
 
@@ -76,57 +74,50 @@ pub fn debug_switch(bundle: &str) {
 fn running_pid(bundle: &str) -> Option<u32> {
     let wanted = util::path_id(bundle);
     let wanted_stem = util::exe_stem(bundle).to_lowercase();
-    let mut result = None;
-    let mut query = |hwnd: HWND| {
-        let pid = util::window_pid(hwnd);
-        if pid == 0 || result.is_some() {
-            return;
+    crate::win32::enum_windows().into_iter().find_map(|hwnd| {
+        if !util::is_app_window(hwnd) {
+            return None;
         }
-        let Some(path) = util::process_path(pid) else {
-            return;
-        };
+        let pid = util::window_pid(hwnd);
+        if pid == 0 {
+            return None;
+        }
+        let path = util::process_path(pid)?;
         let matches = util::path_id(&path) == wanted
             || (!wanted.contains('\\') && util::exe_stem(&path).to_lowercase() == wanted_stem);
-        if matches {
-            result = Some(pid);
-        }
-    };
-    for_each_app_window(&mut query);
-    result
+        matches.then_some(pid)
+    })
 }
 
 fn best_window(pid: u32) -> Option<HWND> {
-    let mut candidates: Vec<HWND> = Vec::new();
-    let mut query = |hwnd: HWND| {
-        if util::window_pid(hwnd) == pid && util::is_app_window(hwnd) {
-            candidates.push(hwnd);
-        }
-    };
-    for_each_app_window(&mut query);
+    let candidates: Vec<HWND> = crate::win32::enum_windows()
+        .into_iter()
+        .filter(|hwnd| util::window_pid(*hwnd) == pid && util::is_app_window(*hwnd))
+        .collect();
     candidates
         .iter()
         .copied()
-        .find(|hwnd| unsafe { IsIconic(*hwnd) } == 0)
+        .find(|hwnd| IsIconic(*hwnd) == 0)
         .or_else(|| candidates.first().copied())
 }
 
 fn activate(hwnd: HWND, note: &mut dyn FnMut(SwitchNote)) {
-    if unsafe { IsIconic(hwnd) } != 0 {
-        unsafe {
+    if { IsIconic(hwnd) } != 0 {
+        {
             ShowWindow(hwnd, SW_RESTORE);
         }
         note(SwitchNote::Step("restore".into()));
     }
-    if unsafe { GetForegroundWindow() } == hwnd {
-        unsafe {
+    if { GetForegroundWindow() } == hwnd {
+        {
             BringWindowToTop(hwnd);
         }
         return;
     }
 
-    let our_thread = unsafe { GetCurrentThreadId() };
+    let our_thread = { GetCurrentThreadId() };
     let target_thread = window_thread(hwnd);
-    let foreground = unsafe { GetForegroundWindow() };
+    let foreground = { GetForegroundWindow() };
     let foreground_thread = window_thread(foreground);
     let attach_our = our_thread != 0 && target_thread != 0 && our_thread != target_thread;
     let attach_fg = foreground_thread != 0
@@ -135,7 +126,7 @@ fn activate(hwnd: HWND, note: &mut dyn FnMut(SwitchNote)) {
         && foreground_thread != our_thread;
     // SAFETY: thread input attachment is a documented foreground hand-off
     // workaround; every attach is balanced by a detach below.
-    unsafe {
+    {
         if attach_our {
             AttachThreadInput(our_thread, target_thread, 1);
         }
@@ -160,8 +151,8 @@ fn window_thread(hwnd: HWND) -> u32 {
         return 0;
     }
     // SAFETY: read-only thread id query.
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, ptr::null_mut())
+    {
+        crate::win32::GetWindowThreadProcessId(hwnd, ptr::null_mut())
     }
 }
 
@@ -178,11 +169,11 @@ fn launch(path: &str, note: &mut dyn FnMut(SwitchNote)) -> Option<HWND> {
     };
     // SAFETY: fully initialized shell-execute block; the returned process
     // handle is closed below.
-    let ok = unsafe { ShellExecuteExW(&mut info) };
+    let ok = { ShellExecuteExW(&mut info) };
     if ok == 0 || info.hProcess.is_null() {
         return None;
     }
-    let pid = unsafe { GetProcessId(info.hProcess) };
+    let pid = { GetProcessId(info.hProcess) };
     let deadline = Instant::now() + Duration::from_millis(2000);
     let mut found = None;
     while Instant::now() < deadline {
@@ -192,7 +183,7 @@ fn launch(path: &str, note: &mut dyn FnMut(SwitchNote)) -> Option<HWND> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    unsafe {
+    {
         CloseHandle(info.hProcess);
     }
     if found.is_none() {
@@ -203,21 +194,4 @@ fn launch(path: &str, note: &mut dyn FnMut(SwitchNote)) -> Option<HWND> {
     found
 }
 
-fn for_each_app_window(callback: &mut dyn FnMut(HWND)) {
-    struct State<'a> {
-        callback: &'a mut dyn FnMut(HWND),
-    }
-    unsafe extern "system" fn step(hwnd: HWND, lparam: LPARAM) -> i32 {
-        // SAFETY: lparam is the State pointer supplied below.
-        let state = unsafe { &mut *(lparam as *mut State<'_>) };
-        if util::is_app_window(hwnd) {
-            (state.callback)(hwnd);
-        }
-        1
-    }
-    let mut state = State { callback };
-    // SAFETY: valid callback and state lifetime.
-    unsafe {
-        EnumWindows(Some(step), (&mut state as *mut State<'_>) as LPARAM);
-    }
-}
+

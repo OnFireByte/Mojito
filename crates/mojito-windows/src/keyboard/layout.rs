@@ -6,19 +6,15 @@
 //! can pin a specific installed layout. A built-in Colemak-DH table covers the
 //! common case where the layout is implemented by firmware or a remapper and
 //! Windows itself still reports US QWERTY.
+use crate::win32::*;
 
 use std::ptr;
 use std::sync::Mutex;
 
 use mojito_core::PhysicalKey;
-use windows_sys::Win32::Globalization::{GetLocaleInfoW, LOCALE_SLOCALIZEDDISPLAYNAME};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, GetKeyboardLayoutNameW, HKL,
-    MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, KL_NAMELENGTH,
-};
+
+
+
 
 use crate::keyboard::keymap;
 
@@ -66,7 +62,7 @@ fn fallback(key: PhysicalKey) -> Option<char> {
 fn current_hkl() -> HKL {
     // SAFETY: ordinary window/thread queries; null foreground means "use the
     // calling thread's layout".
-    unsafe {
+    {
         let foreground = GetForegroundWindow();
         let thread = if foreground.is_null() {
             0
@@ -93,7 +89,7 @@ fn layout_char(key: PhysicalKey, hkl: HKL) -> Option<char> {
     let win = keymap::win_key(key)?;
     let vk = if win.scan_inject {
         // SAFETY: pure translation table lookup for a live layout handle.
-        let derived = unsafe { MapVirtualKeyExW(win.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) };
+        let derived = { MapVirtualKeyExW(win.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) };
         if derived == 0 {
             return None;
         }
@@ -103,7 +99,7 @@ fn layout_char(key: PhysicalKey, hkl: HKL) -> Option<char> {
     };
     // SAFETY: as above; VK_TO_CHAR returns the unshifted character in the low
     // word and sets bit 31 for dead keys.
-    let value = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
+    let value = { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
     if value == 0 || value & 0x8000_0000 != 0 {
         return None;
     }
@@ -125,7 +121,7 @@ pub fn installed() -> Vec<LayoutInfo> {
     // ask an HKL for its KLID string. Restore the original immediately.
     // SAFETY: every handle comes from the system list, and the original layout
     // is restored before returning.
-    unsafe {
+    {
         let previous = GetKeyboardLayout(0);
         for hkl in handles {
             ActivateKeyboardLayout(hkl, 0);
@@ -166,7 +162,7 @@ pub fn installed() -> Vec<LayoutInfo> {
 fn layout_list() -> Vec<HKL> {
     // SAFETY: a null list asks for the count; the second call fills a buffer of
     // exactly that size.
-    unsafe {
+    {
         let count = GetKeyboardLayoutList(0, ptr::null_mut());
         if count <= 0 {
             return Vec::new();

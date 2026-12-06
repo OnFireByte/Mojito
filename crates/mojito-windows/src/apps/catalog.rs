@@ -5,17 +5,15 @@
 //! `App Paths`, which is where installers put the runnable name of a desktop
 //! app. Shortcuts in the Start Menu are `.lnk` files that need COM to resolve,
 //! so the executable path itself is the identity stored in settings.
+use crate::win32::*;
 
 use std::collections::BTreeMap;
 use std::ptr;
 use std::sync::mpsc::Sender;
 
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
-use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
-    REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
-};
+
+
+
 
 use super::index;
 
@@ -66,7 +64,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
     let subkey = crate::util::wide("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths");
     let mut key: HKEY = ptr::null_mut();
     // SAFETY: the subkey is NUL-terminated and `key` is a valid out-pointer.
-    let opened = unsafe { RegOpenKeyExW(root, subkey.as_ptr(), 0, KEY_READ | view, &mut key) };
+    let opened = { RegOpenKeyExW(root, subkey.as_ptr(), 0, KEY_READ | view, &mut key) };
     if opened != ERROR_SUCCESS {
         return;
     }
@@ -76,7 +74,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
         let mut name_len = name.len() as u32;
         // SAFETY: name is a live buffer of `name_len` UTF-16 units; optional
         // class/time out-pointers are legitimately null.
-        let result = unsafe {
+        let result = {
             RegEnumKeyExW(
                 key,
                 index,
@@ -94,7 +92,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
         index += 1;
         let mut child: HKEY = ptr::null_mut();
         // SAFETY: `name` is now NUL-terminated by the API.
-        if unsafe { RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) } == ERROR_SUCCESS {
+        if { RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) } == ERROR_SUCCESS {
             if let Some(value) = default_string(child)
                 && let Some(path) = clean_exe_path(&value)
             {
@@ -110,13 +108,13 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
                 });
             }
             // SAFETY: closing a handle this function opened.
-            unsafe {
+            {
                 RegCloseKey(child);
             }
         }
     }
     // SAFETY: closing the key this function opened.
-    unsafe {
+    {
         RegCloseKey(key);
     }
 }
@@ -126,7 +124,7 @@ fn default_string(key: HKEY) -> Option<String> {
     let mut kind = 0u32;
     let mut size = 0u32;
     // SAFETY: a null data pointer asks for the required size.
-    let first = unsafe {
+    let first = {
         RegQueryValueExW(
             key,
             empty.as_ptr(),
@@ -141,7 +139,7 @@ fn default_string(key: HKEY) -> Option<String> {
     }
     let mut buffer = vec![0u8; size as usize];
     // SAFETY: buffer has exactly the size the API just requested.
-    let second = unsafe {
+    let second = {
         RegQueryValueExW(
             key,
             empty.as_ptr(),
@@ -154,9 +152,13 @@ fn default_string(key: HKEY) -> Option<String> {
     if second != ERROR_SUCCESS {
         return None;
     }
-    let units =
-        unsafe { std::slice::from_raw_parts(buffer.as_ptr() as *const u16, buffer.len() / 2) };
-    Some(crate::util::from_wide(units))
+    let units: Vec<u16> = buffer
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|chunk| u16::from_le_bytes(*chunk))
+        .collect();
+    Some(crate::util::from_wide(&units))
 }
 
 /// A registered value may be quoted and may include arguments. Keep the
@@ -182,7 +184,7 @@ fn clean_exe_path(value: &str) -> Option<String> {
 fn expand(value: &str) -> String {
     let source = crate::util::wide(value);
     // SAFETY: a valid NUL-terminated source and a local sized buffer.
-    unsafe {
+    {
         let mut buffer = vec![0u16; 1024];
         let needed =
             ExpandEnvironmentStringsW(source.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32);

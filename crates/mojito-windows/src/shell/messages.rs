@@ -1,7 +1,8 @@
 //! Private window messages and the hidden window's class name. The class name
 //! is how the settings process finds the running hub without a server.
+use crate::win32::*;
 
-use windows_sys::Win32::UI::WindowsAndMessaging::WM_APP;
+
 
 pub const MAIN_CLASS: &str = "MojitoMainWindow";
 

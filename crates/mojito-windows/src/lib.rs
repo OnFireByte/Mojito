@@ -8,11 +8,14 @@
 //! The settings window is rune, as on macOS, and lives in its own process.
 
 #![cfg(windows)]
+#![deny(unsafe_code)]
 
 pub mod apps;
 pub mod keyboard;
 pub mod shell;
 mod util;
+#[allow(unsafe_code)]
+mod win32;
 
 /// The settings process calls this when it opens so its Caps Lock badge
 /// reflects the config the hub is already running with.

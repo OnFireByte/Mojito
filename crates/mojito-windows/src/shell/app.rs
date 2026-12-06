@@ -2,6 +2,7 @@
 //! icon, the switcher overlay, the scripted app index, and the hook thread.
 //! Mirrors the macOS process shape: the engine never touches a window and the
 //! UI never parses a keystroke; the bridge channels are the only crossing.
+use crate::win32::*;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,16 +11,10 @@ use std::sync::mpsc::{self, SyncSender};
 use arc_swap::ArcSwap;
 use mojito_core::lifecycle::{self, Lifecycle, Next, Remap};
 use mojito_core::{AppIndex, Config, ConfigStore, Engine, Job, UiMsg};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, TranslateMessage, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
-};
+
+
+
+
 
 use crate::apps::icons::IconCache;
 use crate::apps::index::AppIndexHandle;
@@ -27,12 +22,11 @@ use crate::apps::switch;
 use crate::keyboard::caps::{self, CapsMap};
 use crate::keyboard::{hook, input_source, layout};
 use crate::shell::messages::{
-    MAIN_CLASS, WM_MOJITO_CAPTURE, WM_MOJITO_QUIT, WM_MOJITO_RELOAD, WM_MOJITO_SETTINGS,
-    WM_MOJITO_TRAY, WM_MOJITO_WAKE,
+    WM_MOJITO_CAPTURE, WM_MOJITO_QUIT, WM_MOJITO_RELOAD, WM_MOJITO_SETTINGS, WM_MOJITO_TRAY,
+    WM_MOJITO_WAKE,
 };
 use crate::shell::overlay::{Mode, Row, Switcher};
 use crate::shell::{login, status_item, tray};
-use crate::util;
 
 const UI_CHANNEL_BOUND: usize = 64;
 const JOB_CHANNEL_BOUND: usize = 256;
@@ -55,11 +49,9 @@ thread_local! {
 }
 
 pub fn run(store: Arc<ConfigStore>) {
-    // SAFETY: called once, before any window is created.
-    unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
-    let hwnd = create_main_window();
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    let hwnd = crate::win32::create_hub_window(on_message);
+    assert!(!hwnd.is_null(), "could not create the Mojito hub window");
     MAIN_HWND.store(hwnd as usize, Ordering::Release);
 
     let index = AppIndexHandle::default();
@@ -91,21 +83,7 @@ pub fn run(store: Arc<ConfigStore>) {
         eprintln!("mojito: tray icon: {error}");
     }
     with_lifecycle(|lifecycle, host, config| lifecycle.start(host, config));
-
-    let mut message = MSG::default();
-    loop {
-        // SAFETY: a valid MSG; the hub's hidden window is the only filter-free
-        // receiver. Thread messages (from the hook) also arrive here.
-        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
-        if result <= 0 {
-            break;
-        }
-        // SAFETY: standard message translation.
-        unsafe {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
+    crate::win32::run_message_loop();
     shutdown();
 }
 
@@ -121,64 +99,21 @@ fn shutdown() {
     let hwnd = MAIN_HWND.swap(0, Ordering::AcqRel) as HWND;
     if !hwnd.is_null() {
         // SAFETY: destroying the hidden window this process created.
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
+        {
+            crate::win32::DestroyWindow(hwnd);
         }
     }
 }
 
-fn create_main_window() -> HWND {
-    // SAFETY: class registration and window creation before the message loop.
-    unsafe {
-        let module = GetModuleHandleW(std::ptr::null());
-        let class = util::wide(MAIN_CLASS);
-        let wc = WNDCLASSW {
-            style: 0,
-            lpfnWndProc: Some(window_proc),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: module,
-            hIcon: std::ptr::null_mut(),
-            hCursor: std::ptr::null_mut(),
-            hbrBackground: std::ptr::null_mut(),
-            lpszMenuName: std::ptr::null(),
-            lpszClassName: class.as_ptr(),
-        };
-        RegisterClassW(&wc);
-        let title = util::wide("Mojito");
-        let hwnd = CreateWindowExW(
-            0,
-            class.as_ptr(),
-            title.as_ptr(),
-            WS_OVERLAPPED,
-            0,
-            0,
-            0,
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            module,
-            std::ptr::null(),
-        );
-        assert!(!hwnd.is_null(), "could not create the Mojito hub window");
-        hwnd
-    }
-}
-
-unsafe extern "system" fn window_proc(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match message {
+fn on_message(msg: crate::win32::Message) -> bool {
+    match msg.id {
         WM_MOJITO_WAKE => {
             HUB.with_borrow_mut(|slot| {
                 if let Some(hub) = slot.as_mut() {
                     hub.pump();
                 }
             });
-            0
+            true
         }
         WM_MOJITO_RELOAD => {
             HUB.with_borrow_mut(|slot| {
@@ -186,10 +121,10 @@ unsafe extern "system" fn window_proc(
                     hub.reload();
                 }
             });
-            0
+            true
         }
         WM_MOJITO_CAPTURE => {
-            let enabled = wparam != 0;
+            let enabled = msg.wparam != 0;
             caps::set_capture(enabled);
             if !enabled {
                 hook::post_reset();
@@ -199,59 +134,49 @@ unsafe extern "system" fn window_proc(
                     }
                 });
             }
-            0
+            true
         }
         WM_MOJITO_SETTINGS => {
             spawn_settings();
-            0
+            true
         }
         WM_MOJITO_TRAY => {
-            match lparam as u32 {
-                WM_RBUTTONUP | WM_LBUTTONUP => tray::show_menu(hwnd as isize),
+            match msg.lparam as u32 {
+                WM_RBUTTONUP | WM_LBUTTONUP => tray::show_menu(msg.hwnd as isize),
                 WM_LBUTTONDBLCLK => spawn_settings(),
                 _ => {}
             }
-            0
+            true
         }
         WM_COMMAND => {
-            let id = wparam & 0xFFFF;
-            match tray::command(id) {
+            match tray::command(msg.wparam & 0xFFFF) {
                 Some(tray::MenuCommand::Settings) => spawn_settings(),
                 Some(tray::MenuCommand::Login) => login::toggle(),
                 Some(tray::MenuCommand::RestoreCaps) => {
                     caps::set_capture(false);
-                    request_quit(hwnd);
+                    request_quit();
                 }
-                Some(tray::MenuCommand::Quit) => request_quit(hwnd),
+                Some(tray::MenuCommand::Quit) => request_quit(),
                 None => {}
             }
-            0
+            true
         }
         WM_MOJITO_QUIT => {
-            request_quit(hwnd);
-            0
+            request_quit();
+            true
         }
         WM_DESTROY => {
-            // SAFETY: posting the thread's quit message.
-            unsafe {
-                PostQuitMessage(0);
-            }
-            0
+            crate::win32::post_quit();
+            true
         }
-        _ => {
-            // SAFETY: default processing for messages the hub does not own.
-            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
-        }
+        _ => false,
     }
 }
 
-fn request_quit(_hwnd: HWND) {
+fn request_quit() {
     hook::stop();
     tray::remove();
-    // SAFETY: asking the hub thread to exit its loop; cleanup runs in `run`.
-    unsafe {
-        PostQuitMessage(0);
-    }
+    crate::win32::post_quit();
 }
 
 fn spawn_settings() {
@@ -267,7 +192,7 @@ fn wake_main() {
         return;
     }
     // SAFETY: posting the pump message to the hub's window.
-    unsafe {
+    {
         PostMessageW(hwnd, WM_MOJITO_WAKE, 0, 0);
     }
 }

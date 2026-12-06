@@ -5,21 +5,17 @@
 //! owning process. A foreground event hook keeps the order current as the user
 //! moves between apps, and the engine asks for fresh counts the moment the
 //! pinned overlay opens. Nothing polls.
+use crate::win32::*;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ptr;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use mojito_core::bridge::{AppIndex, AppSlot};
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
-use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW,
-    GetWindowTextLengthW, GetWindowTextW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-    WS_EX_TOOLWINDOW,
-};
+
+
+
 
 use crate::util;
 
@@ -44,20 +40,7 @@ impl AppIndexHandle {
     pub fn start(&self) {
         REFRESH.with_borrow_mut(|slot| *slot = Some(self.current.clone()));
         refresh_into(&self.current);
-        // SAFETY: an out-of-context system event hook installed on the main
-        // thread; the callback runs on this thread's message loop. The handle
-        // is process-lifetime and intentionally not unhooked.
-        unsafe {
-            SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_FOREGROUND,
-                ptr::null_mut(),
-                Some(on_foreground),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            );
-        }
+        crate::win32::watch_foreground(refresh_foreground);
     }
 
     /// Re-enumerate windows and publish counts and order together.
@@ -66,15 +49,7 @@ impl AppIndexHandle {
     }
 }
 
-unsafe extern "system" fn on_foreground(
-    _hook: HWINEVENTHOOK,
-    _event: u32,
-    _hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
-    _thread: u32,
-    _time: u32,
-) {
+fn refresh_foreground() {
     REFRESH.with_borrow(|slot| {
         if let Some(current) = slot.as_ref() {
             refresh_into(current);
@@ -84,7 +59,7 @@ unsafe extern "system" fn on_foreground(
 
 fn refresh_into(current: &Arc<ArcSwap<AppIndex>>) {
     let windows = windows();
-    let foreground = util::window_pid(unsafe { GetForegroundWindow() });
+    let foreground = util::window_pid(GetForegroundWindow());
     let mut order: Vec<AppSlot> = Vec::new();
     let mut index: HashMap<u32, usize> = HashMap::new();
     for window in windows {
@@ -120,25 +95,19 @@ struct WindowRecord {
     name: String,
 }
 
-unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> i32 {
-    // SAFETY: lparam is the Vec pointer supplied by `windows()` and lives for
-    // the duration of EnumWindows.
-    let list = unsafe { &mut *(lparam as *mut Vec<WindowRecord>) };
-    // SAFETY: ordinary window queries against a handle the enumeration owns.
-    unsafe {
+fn windows() -> Vec<WindowRecord> {
+    let mut list = Vec::new();
+    for hwnd in crate::win32::enum_windows() {
         if !util::is_app_window(hwnd) {
-            return 1;
+            continue;
         }
         let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        if ex_style & WS_EX_TOOLWINDOW != 0 {
-            return 1;
-        }
-        if GetWindowTextLengthW(hwnd) == 0 {
-            return 1;
+        if ex_style & WS_EX_TOOLWINDOW != 0 || GetWindowTextLengthW(hwnd) == 0 {
+            continue;
         }
         let pid = util::window_pid(hwnd);
         if pid == 0 {
-            return 1;
+            continue;
         }
         let path = util::process_path(pid);
         let title = window_title(hwnd);
@@ -149,29 +118,17 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> i32 {
         };
         list.push(WindowRecord { pid, path, name });
     }
-    1
-}
-
-fn windows() -> Vec<WindowRecord> {
-    let mut list: Vec<WindowRecord> = Vec::new();
-    // SAFETY: the callback is a valid WNDENUMPROC and the Vec outlives the call.
-    unsafe {
-        EnumWindows(
-            Some(collect),
-            (&mut list as *mut Vec<WindowRecord>) as LPARAM,
-        );
-    }
     list
 }
 
 fn window_title(hwnd: HWND) -> String {
-    let len = unsafe { GetWindowTextLengthW(hwnd) };
+    let len = { GetWindowTextLengthW(hwnd) };
     if len <= 0 {
         return String::new();
     }
     let mut buffer = vec![0u16; len as usize + 1];
     // SAFETY: buffer length matches the requested count plus the terminator.
-    let written = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    let written = { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
     if written <= 0 {
         return String::new();
     }

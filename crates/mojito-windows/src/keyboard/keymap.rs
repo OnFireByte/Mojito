@@ -7,10 +7,11 @@
 //! code is the layout-independent physical position, so printable keys are
 //! translated through it and never through the character the layout would
 //! produce. Special keys come from their well-known virtual-key codes.
+use crate::win32::*;
 
 use mojito_core::PhysicalKey;
 
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+
 
 use mojito_core::ModifierFlags;
 
