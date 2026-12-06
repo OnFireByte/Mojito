@@ -1079,6 +1079,7 @@ dependencies = [
  "arc-swap",
  "mojito-core",
  "mojito-macos",
+ "mojito-windows",
  "rune",
  "rune-kit",
  "rune-theme-opencode",
@@ -1111,6 +1112,15 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-service-management",
+]
+
+[[package]]
+name = "mojito-windows"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "mojito-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

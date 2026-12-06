@@ -1,0 +1,9 @@
+[package]
+name = "mojito-windows"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mojito-core = { path = "../mojito-core" }
+arc-swap.workspace = true
+windows-sys.workspace = true

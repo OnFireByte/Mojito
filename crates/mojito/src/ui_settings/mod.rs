@@ -15,14 +15,11 @@ use mojito_core::config::{self, PinnedApp};
 use mojito_core::labels::{LABEL_PRIORITY, RESERVED};
 use mojito_core::lifecycle::{self, Remap};
 use mojito_core::{ConfigStore, PhysicalKey, SwitcherTrigger};
-use mojito_macos::keyboard::caps::CapsMap;
-use mojito_macos::keyboard::layout;
-use mojito_macos::keyboard::layout::LayoutInfo;
-use mojito_macos::shell::permission;
 use rune::{App, Key, KeyEvent, PhysicalInput, RunOptions, TextEdit, Tx, WindowSpec};
 
 use crate::catalog::{self, CatalogApp};
 use crate::keysym;
+use crate::platform::{self, CapsMap, layout, permission};
 
 pub use view::view;
 
@@ -105,7 +102,7 @@ pub struct SettingsState {
     hint_layout: Option<String>,
     /// Installed layouts for the picker, listed when the window opens (the
     /// TIS call is main-thread only).
-    layouts: Vec<LayoutInfo>,
+    layouts: Vec<layout::LayoutInfo>,
     hint_menu_open: bool,
     trigger: SwitcherTrigger,
     trigger_menu_open: bool,
@@ -152,8 +149,12 @@ impl SettingsState {
 /// process and returns every byte it held to the system; saves post the
 /// reserved reload keycode so the engine applies them live.
 pub fn run_child() {
-    unsafe { std::env::set_var("RUNE_GPU_BACKEND", "metal") };
+    #[cfg(target_os = "macos")]
+    unsafe {
+        std::env::set_var("RUNE_GPU_BACKEND", "metal")
+    };
     let store = Arc::new(ConfigStore::open(crate::settings_path()));
+    platform::sync_capture_from_config(store.handle().load().capture_enabled);
     // Regular, not accessory: an accessory app's window cannot become key
     // when it opens, so the settings window would start unfocused.
     rune::run_windows_with_args(RunOptions { accessory: false }, Vec::new(), move |_| {
@@ -169,7 +170,7 @@ pub fn run_child() {
             .init(move || SettingsState::new(store))
             // A process spawned from another app gets no activation
             // ceremony; take focus once the window exists.
-            .on_ready(|_| mojito_macos::shell::status_item::activate_self());
+            .on_ready(|_| platform::status_item::activate_self());
         vec![
             WindowSpec::from_app("settings", app)
                 .configured_options(crate::app_spec::settings_window_options()),
@@ -238,7 +239,7 @@ fn save(s: &mut SettingsState, tx: &mut Tx) {
     let next = s.store.with_disk_labels(next);
     let (text, error) = match s.store.save(next) {
         Ok(()) => {
-            mojito_macos::keyboard::synth::post_reload();
+            platform::synth::post_reload();
             let mut note = if unkeyed > 0 {
                 format!("Saved · {unkeyed} app(s) still need a trigger key")
             } else {

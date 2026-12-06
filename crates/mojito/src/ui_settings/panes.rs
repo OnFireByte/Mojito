@@ -14,9 +14,8 @@ use super::{
     catalog_matches, choose_layout, choose_trigger, is_pinned, remove_row, toggle_remap,
 };
 use crate::catalog::CatalogApp;
+use crate::platform::{layout, permission};
 use mojito_core::SwitcherTrigger;
-use mojito_macos::keyboard::layout;
-use mojito_macos::shell::permission;
 
 /// How tall the catalog list may grow before it scrolls inside its card.
 const CATALOG_HEIGHT: f32 = 320.0;
