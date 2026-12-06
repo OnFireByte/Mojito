@@ -41,7 +41,7 @@ cargo build --release          # build the binary for the current OS
 scripts/build-app.sh           # macOS: assemble target/app/Mojito.app (ad-hoc signed)
 ```
 
-On Windows the release binary is `target\release\mojito.exe`; run it directly. Settings live in `%APPDATA%\Mojito\settings.json`.
+On Windows the release binary is `target\release\mojito.exe`; run it directly or add it to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` through the tray menu's **Start at Login** item. Settings live in `%APPDATA%\Mojito\settings.json`.
 
 `scripts/build-app.sh` bundles the release binary into `Mojito.app` before first launch so the Accessibility grant attaches to the bundle identity (`com.mojito.app`) and survives rebuilds. If a codesigning identity named `Mojito Dev` exists in your keychain, it is used instead of ad-hoc signing — a stable identity keeps the grant valid across rebuilds.
 
@@ -64,7 +64,7 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 
 ## Project layout
 
-- `crates/mojito` — the app binary: settings UI, platform dispatch
+- `crates/mojito` — the app binary: settings UI, platform dispatch, login item
 - `crates/mojito-core` — the key engine: config, tables, tap/meta state machine (pure, tested)
 - `crates/mojito-macos` — macOS integration: event taps, HID filtering, key synthesis, input sources, status item
 - `crates/mojito-windows` — Windows integration: low-level keyboard hook, `SendInput`, app index/switching, native switcher, tray icon

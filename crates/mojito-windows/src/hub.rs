@@ -10,8 +10,12 @@ use std::sync::mpsc::{self, SyncSender};
 use arc_swap::ArcSwap;
 use mojito_core::lifecycle::{Host, Lifecycle, Remap};
 use mojito_core::{AppIndex, Config, ConfigStore, Engine, Job, UiMsg};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
+    RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -22,11 +26,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, HICON,
     ICON_BIG, ICON_SMALL, IDI_APPLICATION, IMAGE_ICON, IsWindowVisible, LR_SHARED, LoadIconW,
-    LoadImageW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOW, SendMessageW, SetForegroundWindow,
-    ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-    WM_SETICON, WNDCLASSW, WS_OVERLAPPED,
+    LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
+    RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOW, SendMessageW,
+    SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
+    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SETICON, WNDCLASSW, WS_OVERLAPPED,
 };
 
 use crate::apps::{self, AppIndexHandle, IconCache};
@@ -200,11 +204,12 @@ unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             match wparam & 0xFFFF {
                 1 => spawn_settings(),
-                2 => {
+                2 => login_toggle(),
+                3 => {
                     keyboard::set_capture(false);
                     quit();
                 }
-                3 => quit(),
+                4 => quit(),
                 _ => {}
             }
             0
@@ -405,17 +410,23 @@ unsafe fn tray_menu(hwnd: HWND) {
     if menu.is_null() {
         return;
     }
-    let item = |id: usize, text: &str| {
+    let item = |id: usize, text: &str, checked: bool| {
         let text = win::wide(text);
         unsafe {
-            AppendMenuW(menu, MF_STRING, id, text.as_ptr());
+            AppendMenuW(
+                menu,
+                MF_STRING | if checked { MF_CHECKED } else { 0 },
+                id,
+                text.as_ptr(),
+            );
         }
     };
     unsafe {
-        item(1, "Settings…");
-        item(2, "Restore Caps Lock");
+        item(1, "Settings…", false);
+        item(2, "Start at Login", login_enabled());
+        item(3, "Restore Caps Lock", false);
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        item(3, "Quit Mojito");
+        item(4, "Quit Mojito", false);
         let mut point = windows_sys::Win32::Foundation::POINT::default();
         GetCursorPos(&mut point);
         SetForegroundWindow(hwnd);
@@ -431,6 +442,91 @@ unsafe fn tray_menu(hwnd: HWND) {
         DestroyMenu(menu);
         PostMessageW(hwnd, WM_NULL, 0, 0);
     }
+}
+
+// ---- login ----
+
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+fn login_toggle() {
+    std::thread::Builder::new()
+        .name("mojito-login".into())
+        .spawn(|| {
+            if let Err(error) = flip_login() {
+                eprintln!("mojito: login: {error}");
+            }
+        })
+        .ok();
+}
+
+fn login_enabled() -> bool {
+    let Some(key) = open_run(KEY_READ) else {
+        return false;
+    };
+    let name = win::wide("Mojito");
+    let mut size = 0u32;
+    let result = unsafe {
+        RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut size,
+        )
+    };
+    unsafe {
+        RegCloseKey(key);
+    }
+    result == ERROR_SUCCESS
+}
+
+fn flip_login() -> Result<(), String> {
+    let key = open_run(KEY_READ | KEY_SET_VALUE).ok_or("could not open Run key")?;
+    let name = win::wide("Mojito");
+    let mut size = 0u32;
+    let enabled = unsafe {
+        RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut size,
+        )
+    } == ERROR_SUCCESS;
+    let result = if enabled {
+        unsafe { RegDeleteValueW(key, name.as_ptr()) }
+    } else {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let data: Vec<u16> = format!("\"{}\"", exe.display())
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        unsafe {
+            RegSetValueExW(
+                key,
+                name.as_ptr(),
+                0,
+                REG_SZ,
+                data.as_ptr() as *const u8,
+                (data.len() * 2) as u32,
+            )
+        }
+    };
+    unsafe {
+        RegCloseKey(key);
+    }
+    (result == ERROR_SUCCESS)
+        .then_some(())
+        .ok_or_else(|| format!("Run key error {result}"))
+}
+
+fn open_run(access: u32) -> Option<HKEY> {
+    let path = win::wide(RUN_KEY);
+    let mut key: HKEY = ptr::null_mut();
+    let result = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, access, &mut key) };
+    (result == ERROR_SUCCESS).then_some(key)
 }
 
 // ---- cross-process signals ----
