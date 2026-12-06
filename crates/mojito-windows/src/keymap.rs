@@ -200,3 +200,41 @@ impl WinKey {
         (self.vk, self.scan, flags)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mojito_core::labels::LABEL_PRIORITY;
+
+    #[test]
+    fn printable_positions_use_hardware_scan_codes() {
+        assert_eq!(physical(0x41, 0x1E, false), Some(PhysicalKey(0x00))); // A
+        assert_eq!(physical(0x48, 0x23, false), Some(PhysicalKey(0x04))); // H
+        assert_eq!(physical(0x51, 0x10, false), Some(PhysicalKey(0x0C))); // Q
+        assert_eq!(physical(VK_CAPITAL, 0x3A, false), Some(META));
+    }
+
+    #[test]
+    fn alt_takes_tab_and_altgr_does_not() {
+        assert_eq!(modifier_flag(VK_LMENU, false), Some(ModifierFlags::CMD));
+        assert_eq!(modifier_flag(VK_RMENU, true), Some(ModifierFlags::OPT));
+        assert_eq!(modifier_flag(VK_LCONTROL, false), Some(ModifierFlags::CTRL));
+        assert_eq!(modifier_flag(VK_LSHIFT, false), Some(ModifierFlags::SHIFT));
+    }
+
+    #[test]
+    fn every_label_key_has_a_physical_injection() {
+        for key in LABEL_PRIORITY {
+            let mapped = win_key(key).expect("label key must be injectable");
+            assert!(mapped.scan_inject, "label keys are printable positions");
+            assert_eq!(physical(0, mapped.scan, false), Some(key));
+        }
+    }
+
+    #[test]
+    fn extended_positions_stay_extended() {
+        assert_eq!(physical(0x0D, 0x1C, true), Some(PhysicalKey(0x4C)));
+        assert_eq!(physical(0x25, 0x4B, true), Some(PhysicalKey(0x7B)));
+        assert_eq!(win_key(PhysicalKey(0x7B)).map(|k| k.extended), Some(true));
+    }
+}

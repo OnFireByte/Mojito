@@ -116,7 +116,7 @@ impl Fonts {
 impl Drop for Fonts {
     fn drop(&mut self) {
         for font in [self.body, self.mono, self.initial] {
-            unsafe {
+            sys! {
                 DeleteObject(font);
             }
         }
@@ -126,7 +126,7 @@ impl Drop for Fonts {
 fn font(scale: f32, points: f32, weight: u32, face: &str) -> HFONT {
     let height = -((points * scale).round() as i32).max(1);
     let face = win::wide(face);
-    unsafe {
+    sys! {
         CreateFontW(
             height,
             0,
@@ -163,7 +163,7 @@ pub struct Switcher {
 
 impl Switcher {
     pub fn create() -> Self {
-        unsafe {
+        sys! {
             let module = win::module();
             let class = win::wide(CLASS);
             let wc = WNDCLASSW {
@@ -229,7 +229,7 @@ impl Switcher {
             let m = state.metrics;
             let height = m.height(state.rows.len());
             let (x, y) = placement(m.w, height);
-            unsafe {
+            sys! {
                 let region =
                     CreateRoundRectRgn(0, 0, m.w + 1, height + 1, m.radius() * 2, m.radius() * 2);
                 SetWindowRgn(state.hwnd, region, 1);
@@ -251,7 +251,7 @@ impl Switcher {
     pub fn hide(&mut self) {
         STATE.with_borrow_mut(|slot| {
             let Some(state) = slot.as_mut() else { return };
-            unsafe {
+            sys! {
                 ShowWindow(state.hwnd, SW_HIDE);
             }
             state.rows.clear();
@@ -265,7 +265,7 @@ impl Switcher {
     pub fn destroy(&mut self) {
         self.hide();
         if !self.hwnd.is_null() {
-            unsafe {
+            sys! {
                 DestroyWindow(self.hwnd);
             }
             self.hwnd = ptr::null_mut();
@@ -312,25 +312,31 @@ unsafe extern "system" fn window_proc(
             }
             0
         }
-        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        _ => sys! { DefWindowProcW(hwnd, message, wparam, lparam) },
     }
 }
 
 impl State {
     fn row_at(&self, x: i32, y: i32) -> Option<usize> {
-        let m = self.metrics;
-        (m.pad..=m.w - m.pad).contains(&x).then_some(())?;
-        (0..self.rows.len().min(MAX_ROWS)).find(|index| {
-            let top = m.top(*index);
-            (top..top + m.row).contains(&y)
-        })
+        row_at(self.metrics, self.rows.len(), x, y)
     }
+}
+
+fn row_at(metrics: Metrics, rows: usize, x: i32, y: i32) -> Option<usize> {
+    let m = metrics;
+    if x < m.pad || x > m.w - m.pad {
+        return None;
+    }
+    (0..rows.min(MAX_ROWS)).find(|index| {
+        let top = m.top(*index);
+        (top..top + m.row).contains(&y)
+    })
 }
 
 fn paint(state: &State) {
     let m = state.metrics;
     let height = m.height(state.rows.len());
-    unsafe {
+    sys! {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(state.hwnd, &mut ps);
         let memory = CreateCompatibleDC(hdc);
@@ -393,7 +399,7 @@ fn draw_row(hdc: HDC, state: &State, index: usize, row: &Row) {
 
     let icon_left = tile.right + m.inset;
     match row.icon {
-        Some(icon) if !icon.is_null() => unsafe {
+        Some(icon) if !icon.is_null() => sys! {
             DrawIconEx(
                 hdc,
                 icon_left,
@@ -441,7 +447,7 @@ fn draw_row(hdc: HDC, state: &State, index: usize, row: &Row) {
 
 fn text(hdc: HDC, value: &str, font: HFONT, color: COLORREF, mut rect: RECT, format: u32) {
     let wide = win::wide(value);
-    unsafe {
+    sys! {
         let old = SelectObject(hdc, font);
         SetTextColor(hdc, color);
         SetBkMode(hdc, TRANSPARENT as i32);
@@ -457,7 +463,7 @@ fn text(hdc: HDC, value: &str, font: HFONT, color: COLORREF, mut rect: RECT, for
 }
 
 fn round_rect(hdc: HDC, rect: RECT, color: COLORREF, radius: i32) {
-    unsafe {
+    sys! {
         let brush = CreateSolidBrush(color);
         let pen = GetStockObject(NULL_PEN);
         let old_brush = SelectObject(hdc, brush);
@@ -478,7 +484,7 @@ fn round_rect(hdc: HDC, rect: RECT, color: COLORREF, radius: i32) {
 }
 
 fn dpi(hwnd: HWND) -> f32 {
-    let dpi = unsafe {
+    let dpi = sys! {
         let value = GetDpiForWindow(hwnd);
         if value == 0 {
             GetDpiForSystem().max(96)
@@ -490,7 +496,7 @@ fn dpi(hwnd: HWND) -> f32 {
 }
 
 fn placement(width: i32, height: i32) -> (i32, i32) {
-    unsafe {
+    sys! {
         let mut point = POINT::default();
         GetCursorPos(&mut point);
         let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
@@ -506,5 +512,20 @@ fn placement(width: i32, height: i32) -> (i32, i32) {
             work.left + ((work.right - work.left) - width) / 2,
             work.top + ((work.bottom - work.top) - height) / 2,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_testing_respects_row_edges_and_card_bounds() {
+        let m = Metrics::new(1.0);
+        assert_eq!(row_at(m, 3, m.pad, m.top(0)), Some(0));
+        assert_eq!(row_at(m, 3, m.w - m.pad, m.top(1) + m.row - 1), Some(1));
+        assert_eq!(row_at(m, 3, m.pad - 1, m.top(0)), None);
+        assert_eq!(row_at(m, 3, m.pad, m.top(2) + m.row), None);
+        assert_eq!(row_at(m, 3, m.pad, m.top(1) - m.gap - 1), Some(0));
     }
 }

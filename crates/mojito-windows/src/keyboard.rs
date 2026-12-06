@@ -79,7 +79,7 @@ impl Remap for CapsMap {
 /// Caps may have been latched before the hook existed. A marked injected press
 /// is ignored by the engine and handled by the system, which clears it.
 fn clear_caps_if_on() {
-    if unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 == 0 {
+    if sys! { GetKeyState(VK_CAPITAL as i32) } & 1 == 0 {
         return;
     }
     let event = |down: bool| INPUT {
@@ -95,7 +95,7 @@ fn clear_caps_if_on() {
         },
     };
     let events = [event(true), event(false)];
-    unsafe {
+    sys! {
         SendInput(2, events.as_ptr(), size_of::<INPUT>() as i32);
     }
 }
@@ -120,7 +120,7 @@ pub mod synth {
                 },
             },
         };
-        unsafe {
+        sys! {
             SendInput(1, &input, size_of::<INPUT>() as i32);
         }
     }
@@ -164,7 +164,7 @@ pub fn spawn(
 pub fn stop() {
     let tid = TID.swap(0, Ordering::AcqRel);
     if tid != 0 {
-        unsafe {
+        sys! {
             PostThreadMessageW(tid, WM_QUIT, 0, 0);
         }
     }
@@ -176,7 +176,7 @@ pub fn stop() {
 pub fn post_key(key: PhysicalKey, down: bool) {
     let tid = TID.load(Ordering::Acquire);
     if tid != 0 {
-        unsafe {
+        sys! {
             PostThreadMessageW(tid, WM_FEED, key.0 as usize, down as isize);
         }
     }
@@ -193,7 +193,7 @@ pub fn post_reset() {
 fn post(message: u32) {
     let tid = TID.load(Ordering::Acquire);
     if tid != 0 {
-        unsafe {
+        sys! {
             PostThreadMessageW(tid, message, 0, 0);
         }
     }
@@ -224,13 +224,13 @@ fn run(
     wake: Box<dyn Fn() + Send>,
     ready: SyncSender<Result<(), String>>,
 ) {
-    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), win::module(), 0) };
+    let hook = sys! { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), win::module(), 0) };
     if hook.is_null() {
         let _ = ready.send(Err("SetWindowsHookExW failed".into()));
         return;
     }
     HOOK.store(hook as usize, Ordering::Release);
-    TID.store(unsafe { GetCurrentThreadId() }, Ordering::Release);
+    TID.store(sys! { GetCurrentThreadId() }, Ordering::Release);
     TAP.with_borrow_mut(|slot| {
         *slot = Some(Tap {
             engine,
@@ -243,13 +243,13 @@ fn run(
         })
     });
     let mut msg = MSG::default();
-    unsafe {
+    sys! {
         PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_NOREMOVE);
     }
     let _ = ready.send(Ok(()));
 
     loop {
-        let result = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
+        let result = sys! { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
         if result <= 0 {
             break;
         }
@@ -266,13 +266,13 @@ fn run(
                 tap.perform(actions);
             }),
             WM_QUIT => break,
-            _ => unsafe {
+            _ => sys! {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             },
         }
     }
-    unsafe {
+    sys! {
         UnhookWindowsHookEx(hook);
     }
     HOOK.store(0, Ordering::Release);
@@ -306,8 +306,10 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     if code != HC_ACTION as i32 {
         return next(code, wparam, lparam);
     }
-    match catch_unwind(AssertUnwindSafe(|| unsafe {
-        handle(&*(lparam as *const KBDLLHOOKSTRUCT), wparam as u32)
+    match catch_unwind(AssertUnwindSafe(|| {
+        sys! {
+            handle(&*(lparam as *const KBDLLHOOKSTRUCT), wparam as u32)
+        }
     })) {
         Ok(Some(true)) => next(code, wparam, lparam),
         Ok(Some(false)) => 1,
@@ -317,7 +319,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 }
 
 fn next(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe { CallNextHookEx(HOOK.load(Ordering::Relaxed) as HHOOK, code, wparam, lparam) }
+    sys! { CallNextHookEx(HOOK.load(Ordering::Relaxed) as HHOOK, code, wparam, lparam) }
 }
 
 fn handle(info: &KBDLLHOOKSTRUCT, message: u32) -> Option<bool> {
@@ -405,13 +407,13 @@ fn now() -> Mono {
     static FREQ: OnceLock<i64> = OnceLock::new();
     let freq = *FREQ.get_or_init(|| {
         let mut value = 0;
-        unsafe {
+        sys! {
             QueryPerformanceFrequency(&mut value);
         }
         value.max(1)
     });
     let mut counter = 0;
-    unsafe {
+    sys! {
         QueryPerformanceCounter(&mut counter);
     }
     Mono(((counter as u128 * 1_000_000_000u128) / freq as u128) as u64)
@@ -426,7 +428,7 @@ fn hkl_id(hkl: windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL) -> isize {
 }
 
 fn layouts() -> Vec<windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL> {
-    unsafe {
+    sys! {
         let count = GetKeyboardLayoutList(0, ptr::null_mut());
         if count <= 0 {
             return Vec::new();
@@ -439,7 +441,7 @@ fn layouts() -> Vec<windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL> {
 }
 
 pub fn toggle_input_source() -> Result<(), String> {
-    unsafe {
+    sys! {
         let foreground = GetForegroundWindow();
         let thread = if foreground.is_null() {
             0

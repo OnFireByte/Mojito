@@ -49,7 +49,7 @@ fn fallback(key: PhysicalKey) -> Option<char> {
 }
 
 fn current_hkl() -> HKL {
-    unsafe {
+    sys! {
         let foreground = GetForegroundWindow();
         let thread = if foreground.is_null() {
             0
@@ -74,14 +74,14 @@ fn parse_hkl(id: &str) -> Option<HKL> {
 fn layout_char(key: PhysicalKey, hkl: HKL) -> Option<char> {
     let win_key = keymap::win_key(key)?;
     let vk = if win_key.scan_inject {
-        unsafe { MapVirtualKeyExW(win_key.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) }
+        sys! { MapVirtualKeyExW(win_key.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) }
     } else {
         win_key.vk as u32
     };
     if vk == 0 {
         return None;
     }
-    let value = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
+    let value = sys! { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
     if value == 0 || value & 0x8000_0000 != 0 {
         return None;
     }
@@ -135,4 +135,35 @@ pub fn installed() -> Vec<LayoutInfo> {
         id: COLEMAK_DH.into(),
         name: "Colemak-DH".into(),
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colemak_dh_places_the_moved_letters() {
+        assert_eq!(colemak(PhysicalKey(0x09)), Some('D')); // V position
+        assert_eq!(colemak(PhysicalKey(0x2E)), Some('H')); // M position
+        assert_eq!(colemak(PhysicalKey(0x04)), Some('M')); // H position
+        assert_eq!(colemak(PhysicalKey(0x11)), Some('B')); // T position
+        assert_eq!(colemak(PhysicalKey(0x2D)), Some('K')); // N position
+        assert_eq!(colemak(PhysicalKey(0x29)), Some('O')); // ; position
+    }
+
+    #[test]
+    fn choosing_colemak_changes_the_reported_glyph() {
+        set_display_layout(Some(COLEMAK_DH.into()));
+        assert_eq!(glyph(PhysicalKey(0x09)), Some('D'));
+        set_display_layout(None);
+    }
+
+    #[test]
+    fn mac_input_source_ids_fall_back_instead_of_parsing() {
+        assert_eq!(parse_hkl("com.apple.keylayout.US"), None);
+        assert_eq!(
+            parse_hkl("4090409").map(|hkl| hkl as usize),
+            Some(0x0409_0409)
+        );
+    }
 }

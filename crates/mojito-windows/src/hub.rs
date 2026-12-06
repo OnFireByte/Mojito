@@ -24,13 +24,12 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, HICON,
-    ICON_BIG, ICON_SMALL, IDI_APPLICATION, IMAGE_ICON, IsWindowVisible, LR_SHARED, LoadIconW,
-    LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
-    RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOW, SendMessageW,
-    SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SETICON, WNDCLASSW, WS_OVERLAPPED,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICON_BIG, ICON_SMALL, IDI_APPLICATION,
+    IMAGE_ICON, LR_SHARED, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
+    PostMessageW, PostQuitMessage, RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SW_SHOW, SendMessageW, SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SETICON, WNDCLASSW, WS_OVERLAPPED,
 };
 
 use crate::apps::{self, AppIndexHandle, IconCache};
@@ -66,7 +65,7 @@ thread_local! {
 }
 
 pub fn run(store: Arc<ConfigStore>) {
-    unsafe {
+    sys! {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let hwnd = create_window();
@@ -103,8 +102,8 @@ pub fn run(store: Arc<ConfigStore>) {
     });
 
     let mut msg = MSG::default();
-    while unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) } > 0 {
-        unsafe {
+    while sys! { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) } > 0 {
+        sys! {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -124,7 +123,7 @@ fn shutdown() {
 }
 
 fn create_window() -> HWND {
-    unsafe {
+    sys! {
         let module = GetModuleHandleW(ptr::null());
         let class = win::wide("MojitoMainWindow");
         let wc = WNDCLASSW {
@@ -195,7 +194,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_TRAY => {
             match lparam as u32 {
-                WM_RBUTTONUP | WM_LBUTTONUP => unsafe { tray_menu(hwnd) },
+                WM_RBUTTONUP | WM_LBUTTONUP => tray_menu(hwnd),
                 WM_LBUTTONDBLCLK => spawn_settings(),
                 _ => {}
             }
@@ -215,19 +214,19 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_DESTROY => {
-            unsafe {
+            sys! {
                 PostQuitMessage(0);
             }
             0
         }
-        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        _ => sys! { DefWindowProcW(hwnd, message, wparam, lparam) },
     }
 }
 
 fn quit() {
     keyboard::stop();
     tray_remove();
-    unsafe { PostQuitMessage(0) };
+    sys! { PostQuitMessage(0) };
 }
 
 fn spawn_settings() {
@@ -240,7 +239,7 @@ fn spawn_settings() {
 fn wake() {
     let hwnd = MAIN.load(Ordering::Acquire) as HWND;
     if !hwnd.is_null() {
-        unsafe {
+        sys! {
             PostMessageW(hwnd, WM_WAKE, 0, 0);
         }
     }
@@ -360,7 +359,7 @@ fn tray_install(hwnd: HWND) -> Result<(), String> {
         uID: 1,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: WM_TRAY,
-        hIcon: unsafe {
+        hIcon: sys! {
             let icon = LoadImageW(
                 win::module(),
                 ptr::without_provenance(1),
@@ -378,7 +377,7 @@ fn tray_install(hwnd: HWND) -> Result<(), String> {
         ..Default::default()
     };
     tip(&mut data, "Mojito");
-    if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
+    if sys! { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
         return Err("Shell_NotifyIconW failed".into());
     }
     TRAY.with_borrow_mut(|slot| *slot = Some(Tray { hwnd }));
@@ -394,7 +393,7 @@ fn tray_remove() {
             uID: 1,
             ..Default::default()
         };
-        unsafe {
+        sys! {
             Shell_NotifyIconW(NIM_DELETE, &data);
         }
     });
@@ -405,14 +404,14 @@ fn tip(data: &mut NOTIFYICONDATAW, text: &str) {
     data.szTip[..units.len()].copy_from_slice(&units);
 }
 
-unsafe fn tray_menu(hwnd: HWND) {
-    let menu = unsafe { CreatePopupMenu() };
+fn tray_menu(hwnd: HWND) {
+    let menu = sys! { CreatePopupMenu() };
     if menu.is_null() {
         return;
     }
     let item = |id: usize, text: &str, checked: bool| {
         let text = win::wide(text);
-        unsafe {
+        sys! {
             AppendMenuW(
                 menu,
                 MF_STRING | if checked { MF_CHECKED } else { 0 },
@@ -421,7 +420,7 @@ unsafe fn tray_menu(hwnd: HWND) {
             );
         }
     };
-    unsafe {
+    sys! {
         item(1, "Settings…", false);
         item(2, "Start at Login", login_enabled());
         item(3, "Restore Caps Lock", false);
@@ -465,7 +464,7 @@ fn login_enabled() -> bool {
     };
     let name = win::wide("Mojito");
     let mut size = 0u32;
-    let result = unsafe {
+    let result = sys! {
         RegQueryValueExW(
             key,
             name.as_ptr(),
@@ -475,7 +474,7 @@ fn login_enabled() -> bool {
             &mut size,
         )
     };
-    unsafe {
+    sys! {
         RegCloseKey(key);
     }
     result == ERROR_SUCCESS
@@ -485,7 +484,7 @@ fn flip_login() -> Result<(), String> {
     let key = open_run(KEY_READ | KEY_SET_VALUE).ok_or("could not open Run key")?;
     let name = win::wide("Mojito");
     let mut size = 0u32;
-    let enabled = unsafe {
+    let enabled = sys! {
         RegQueryValueExW(
             key,
             name.as_ptr(),
@@ -496,14 +495,14 @@ fn flip_login() -> Result<(), String> {
         )
     } == ERROR_SUCCESS;
     let result = if enabled {
-        unsafe { RegDeleteValueW(key, name.as_ptr()) }
+        sys! { RegDeleteValueW(key, name.as_ptr()) }
     } else {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let data: Vec<u16> = format!("\"{}\"", exe.display())
             .encode_utf16()
             .chain([0])
             .collect();
-        unsafe {
+        sys! {
             RegSetValueExW(
                 key,
                 name.as_ptr(),
@@ -514,7 +513,7 @@ fn flip_login() -> Result<(), String> {
             )
         }
     };
-    unsafe {
+    sys! {
         RegCloseKey(key);
     }
     (result == ERROR_SUCCESS)
@@ -525,14 +524,14 @@ fn flip_login() -> Result<(), String> {
 fn open_run(access: u32) -> Option<HKEY> {
     let path = win::wide(RUN_KEY);
     let mut key: HKEY = ptr::null_mut();
-    let result = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, access, &mut key) };
+    let result = sys! { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, access, &mut key) };
     (result == ERROR_SUCCESS).then_some(key)
 }
 
 // ---- cross-process signals ----
 
 fn hub_window() -> HWND {
-    unsafe {
+    sys! {
         let class = win::wide("MojitoMainWindow");
         windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(class.as_ptr(), ptr::null())
     }
@@ -541,7 +540,7 @@ fn hub_window() -> HWND {
 pub fn signal_reload() {
     let hwnd = hub_window();
     if !hwnd.is_null() {
-        unsafe {
+        sys! {
             PostMessageW(hwnd, WM_RELOAD, 0, 0);
         }
     }
@@ -550,7 +549,7 @@ pub fn signal_reload() {
 pub fn set_capture(enabled: bool) {
     let hwnd = hub_window();
     if !hwnd.is_null() {
-        unsafe {
+        sys! {
             PostMessageW(hwnd, WM_CAPTURE, usize::from(enabled), 0);
         }
     }
@@ -561,7 +560,7 @@ pub fn activate_existing() -> bool {
     if hwnd.is_null() {
         return false;
     }
-    unsafe {
+    sys! {
         PostMessageW(hwnd, WM_SETTINGS, 0, 0);
     }
     true
@@ -570,32 +569,10 @@ pub fn activate_existing() -> bool {
 // ---- window helpers for the settings process ----
 
 pub fn activate_self() {
-    struct Find {
-        pid: u32,
-        hwnd: HWND,
-    }
-    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> i32 {
-        let find = unsafe { &mut *(lparam as *mut Find) };
-        if find.hwnd.is_null() {
-            let mut pid = 0;
-            unsafe {
-                GetWindowThreadProcessId(hwnd, &mut pid);
-            }
-            if pid == find.pid && unsafe { IsWindowVisible(hwnd) } != 0 {
-                find.hwnd = hwnd;
-            }
-        }
-        1
-    }
-    let mut find = Find {
-        pid: std::process::id(),
-        hwnd: ptr::null_mut(),
-    };
-    unsafe {
-        EnumWindows(Some(cb), (&mut find as *mut Find) as LPARAM);
-        if !find.hwnd.is_null() {
-            ShowWindow(find.hwnd, SW_SHOW);
-            SetForegroundWindow(find.hwnd);
+    if let Some(hwnd) = apps::window_for_pid(std::process::id()) {
+        sys! {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
         }
     }
 }
@@ -604,7 +581,7 @@ pub fn set_window_icon(hwnd: isize) {
     if hwnd == 0 {
         return;
     }
-    unsafe {
+    sys! {
         let module = GetModuleHandleW(ptr::null());
         let resource = ptr::without_provenance(1);
         let big = LoadImageW(

@@ -17,14 +17,14 @@ pub fn from_wide(text: &[u16]) -> String {
 
 pub fn pid(hwnd: HWND) -> u32 {
     let mut pid = 0;
-    unsafe {
+    sys! {
         windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, &mut pid);
     }
     pid
 }
 
 pub fn process_path(pid: u32) -> Option<String> {
-    unsafe {
+    sys! {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
             return None;
@@ -57,9 +57,9 @@ pub fn is_app_window(hwnd: HWND) -> bool {
     if hwnd.is_null() {
         return false;
     }
-    unsafe { IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() }
+    sys! { IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() }
 }
 
 pub fn module() -> windows_sys::Win32::Foundation::HMODULE {
-    unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()) }
+    sys! { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()) }
 }
