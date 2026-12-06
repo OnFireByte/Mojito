@@ -36,7 +36,7 @@ pub fn post(key: &SynthKey) {
     // SAFETY: one initialized INPUT of the keyboard variety; the size matches
     // the structure the API expects.
     {
-        SendInput(1, &input, size_of::<INPUT>() as i32);
+        SendInput(std::slice::from_ref(&input));
     }
 }
 

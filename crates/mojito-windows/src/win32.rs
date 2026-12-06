@@ -11,14 +11,12 @@
 #![allow(non_snake_case)]
 #![allow(clippy::too_many_arguments)]
 
-pub use windows_sys::core::{BOOL, HRESULT, PCWSTR, PWSTR};
+pub use windows_sys::core::{BOOL, HRESULT};
 pub use windows_sys::Win32::Foundation::*;
 pub use windows_sys::Win32::Globalization::*;
 pub use windows_sys::Win32::Graphics::Dwm::*;
 pub use windows_sys::Win32::Graphics::Gdi::*;
-pub use windows_sys::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
 pub use windows_sys::Win32::System::Registry::*;
-pub use windows_sys::Win32::System::Threading::*;
 pub use windows_sys::Win32::UI::Accessibility::*;
 pub use windows_sys::Win32::UI::Controls::*;
 pub use windows_sys::Win32::UI::HiDpi::*;
@@ -40,9 +38,9 @@ pub fn GetLastError() -> WIN32_ERROR {
     unsafe { raw::Foundation::GetLastError() }
 }
 
-pub fn GetModuleHandleW(name: PCWSTR) -> HMODULE {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::LibraryLoader::GetModuleHandleW(name) }
+pub fn module() -> HMODULE {
+    // SAFETY: a null name requests the current module.
+    unsafe { raw::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) }
 }
 
 pub fn QueryPerformanceCounter() -> i64 {
@@ -69,19 +67,32 @@ pub fn GetProcessId(process: HANDLE) -> u32 {
     unsafe { raw::System::Threading::GetProcessId(process) }
 }
 
-pub fn OpenProcess(access: PROCESS_ACCESS_RIGHTS, inherit: BOOL, pid: u32) -> HANDLE {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Threading::OpenProcess(access, inherit, pid) }
-}
-
-pub fn QueryFullProcessImageNameW(
-    process: HANDLE,
-    flags: PROCESS_NAME_FORMAT,
-    name: PWSTR,
-    size: *mut u32,
-) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Threading::QueryFullProcessImageNameW(process, flags, name, size) }
+pub fn process_path(pid: u32) -> Option<String> {
+    // SAFETY: OpenProcess returns null/INVALID_HANDLE_VALUE on failure; the
+    // handle is closed exactly once.
+    unsafe {
+        let handle = raw::System::Threading::OpenProcess(
+            raw::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
+        if handle.is_null() || handle == raw::Foundation::INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut buffer = vec![0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let ok = raw::System::Threading::QueryFullProcessImageNameW(
+            handle,
+            raw::System::Threading::PROCESS_NAME_WIN32,
+            buffer.as_mut_ptr(),
+            &mut size,
+        );
+        raw::Foundation::CloseHandle(handle);
+        if ok == 0 {
+            return None;
+        }
+        Some(crate::util::from_wide(&buffer[..size as usize]))
+    }
 }
 
 pub fn AttachThreadInput(attach: u32, attach_to: u32, attach_flag: BOOL) -> BOOL {
@@ -89,72 +100,137 @@ pub fn AttachThreadInput(attach: u32, attach_to: u32, attach_flag: BOOL) -> BOOL
     unsafe { raw::System::Threading::AttachThreadInput(attach, attach_to, attach_flag) }
 }
 
-pub fn ExpandEnvironmentStringsW(source: PCWSTR, target: PWSTR, size: u32) -> u32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Environment::ExpandEnvironmentStringsW(source, target, size) }
+pub fn expand_environment(value: &str) -> String {
+    let source = crate::util::wide(value);
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: source is NUL-terminated; the buffer is live and sized.
+    let needed = unsafe {
+        raw::System::Environment::ExpandEnvironmentStringsW(
+            source.as_ptr(),
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+        )
+    };
+    if needed == 0 {
+        return value.to_string();
+    }
+    if needed as usize > buffer.len() {
+        buffer.resize(needed as usize, 0);
+        // SAFETY: the buffer has the size the API just reported.
+        unsafe {
+            raw::System::Environment::ExpandEnvironmentStringsW(
+                source.as_ptr(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            );
+        }
+    }
+    crate::util::from_wide(&buffer)
 }
 
-pub fn RegOpenKeyExW(
-    key: HKEY,
-    subkey: PCWSTR,
-    options: u32,
-    access: REG_SAM_FLAGS,
-    result: *mut HKEY,
-) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Registry::RegOpenKeyExW(key, subkey, options, access, result) }
+pub fn reg_open(root: HKEY, subkey: &str, access: REG_SAM_FLAGS) -> Option<HKEY> {
+    let subkey = crate::util::wide(subkey);
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: subkey is NUL-terminated; `key` is a live out-local.
+    let result = unsafe {
+        raw::System::Registry::RegOpenKeyExW(
+            root,
+            subkey.as_ptr(),
+            0,
+            access,
+            &mut key,
+        )
+    };
+    (result == raw::Foundation::ERROR_SUCCESS).then_some(key)
 }
 
-pub fn RegQueryValueExW(
-    key: HKEY,
-    name: PCWSTR,
-    reserved: *const u32,
-    kind: *mut REG_VALUE_TYPE,
-    data: *mut u8,
-    size: *mut u32,
-) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Registry::RegQueryValueExW(key, name, reserved, kind, data, size) }
-}
-
-pub fn RegSetValueExW(
-    key: HKEY,
-    name: PCWSTR,
-    reserved: u32,
-    kind: REG_VALUE_TYPE,
-    data: *const u8,
-    size: u32,
-) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Registry::RegSetValueExW(key, name, reserved, kind, data, size) }
-}
-
-pub fn RegDeleteValueW(key: HKEY, name: PCWSTR) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Registry::RegDeleteValueW(key, name) }
-}
-
-pub fn RegCloseKey(key: HKEY) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::System::Registry::RegCloseKey(key) }
-}
-
-pub fn RegEnumKeyExW(
-    key: HKEY,
-    index: u32,
-    name: PWSTR,
-    name_len: *mut u32,
-    reserved: *const u32,
-    class: PWSTR,
-    class_len: *mut u32,
-    last_write: *mut FILETIME,
-) -> WIN32_ERROR {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn reg_close(key: HKEY) {
+    // SAFETY: the handle comes from reg_open/RegCreateKey.
     unsafe {
-        raw::System::Registry::RegEnumKeyExW(
-            key, index, name, name_len, reserved, class, class_len, last_write,
+        raw::System::Registry::RegCloseKey(key);
+    }
+}
+
+pub fn reg_query(key: HKEY, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
+    let name = crate::util::wide(name);
+    let mut kind = 0u32;
+    let mut size = 0u32;
+    // SAFETY: a null data pointer asks for the required size.
+    let first = unsafe {
+        raw::System::Registry::RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null(),
+            &mut kind,
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
+    if first != raw::Foundation::ERROR_SUCCESS {
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    // SAFETY: `data` is exactly the size the API requested.
+    let second = unsafe {
+        raw::System::Registry::RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null(),
+            &mut kind,
+            data.as_mut_ptr(),
+            &mut size,
+        )
+    };
+    (second == raw::Foundation::ERROR_SUCCESS).then_some((kind, data))
+}
+
+pub fn reg_set(key: HKEY, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> WIN32_ERROR {
+    let name = crate::util::wide(name);
+    // SAFETY: `name` is NUL-terminated and `data` is a live slice.
+    unsafe {
+        raw::System::Registry::RegSetValueExW(
+            key,
+            name.as_ptr(),
+            0,
+            kind,
+            data.as_ptr(),
+            data.len() as u32,
         )
     }
+}
+
+pub fn reg_delete(key: HKEY, name: &str) -> WIN32_ERROR {
+    let name = crate::util::wide(name);
+    // SAFETY: `name` is NUL-terminated.
+    unsafe { raw::System::Registry::RegDeleteValueW(key, name.as_ptr()) }
+}
+
+pub fn reg_subkeys(key: HKEY) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut index = 0;
+    loop {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        // SAFETY: the name buffer is live and sized; optional out-pointers are null.
+        let result = unsafe {
+            raw::System::Registry::RegEnumKeyExW(
+                key,
+                index,
+                name.as_mut_ptr(),
+                &mut len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if result != raw::Foundation::ERROR_SUCCESS {
+            break;
+        }
+        names.push(crate::util::from_wide(&name[..len as usize]));
+        index += 1;
+    }
+    names
 }
 
 pub fn SetProcessDpiAwarenessContext(context: DPI_AWARENESS_CONTEXT) -> BOOL {
@@ -182,19 +258,46 @@ pub fn GetKeyboardLayout(thread: u32) -> HKL {
     unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayout(thread) }
 }
 
-pub fn GetKeyboardLayoutList(count: i32, list: *mut HKL) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(count, list) }
+pub fn GetKeyboardLayoutList() -> Vec<HKL> {
+    // SAFETY: the first call asks for the count; the second fills a buffer of
+    // exactly that size.
+    unsafe {
+        let count = raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(0, std::ptr::null_mut());
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut list = vec![std::ptr::null_mut(); count as usize];
+        let written =
+            raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(count, list.as_mut_ptr());
+        list.truncate(written.max(0) as usize);
+        list
+    }
 }
 
-pub fn GetKeyboardLayoutNameW(name: PWSTR) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutNameW(name) }
+pub fn GetKeyboardLayoutNameW() -> String {
+    let mut buffer = [0u16; 9];
+    // SAFETY: the buffer has the documented KL_NAMELENGTH size.
+    let ok = unsafe {
+        raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutNameW(buffer.as_mut_ptr())
+    };
+    if ok == 0 {
+        String::new()
+    } else {
+        crate::util::from_wide(&buffer)
+    }
 }
 
-pub fn GetLocaleInfoW(locale: u32, kind: u32, data: PWSTR, size: i32) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::Globalization::GetLocaleInfoW(locale, kind, data, size) }
+pub fn GetLocaleInfoW(locale: u32, kind: u32) -> String {
+    let mut buffer = [0u16; 128];
+    // SAFETY: the buffer is live and sized.
+    let len = unsafe {
+        raw::Globalization::GetLocaleInfoW(locale, kind, buffer.as_mut_ptr(), buffer.len() as i32)
+    };
+    if len <= 0 {
+        String::new()
+    } else {
+        crate::util::from_wide(&buffer[..len as usize - 1])
+    }
 }
 
 pub fn ActivateKeyboardLayout(layout: HKL, flags: ACTIVATE_KEYBOARD_LAYOUT_FLAGS) -> HKL {
@@ -207,13 +310,19 @@ pub fn MapVirtualKeyExW(code: u32, map: MAP_VIRTUAL_KEY_TYPE, layout: HKL) -> u3
     unsafe { raw::UI::Input::KeyboardAndMouse::MapVirtualKeyExW(code, map, layout) }
 }
 
-pub fn SendInput(count: u32, inputs: *const INPUT, size: i32) -> u32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::Input::KeyboardAndMouse::SendInput(count, inputs, size) }
+pub fn SendInput(inputs: &[INPUT]) -> u32 {
+    // SAFETY: `inputs` is a live slice.
+    unsafe {
+        raw::UI::Input::KeyboardAndMouse::SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    }
 }
 
-pub fn TrackMouseEvent(event: *mut TRACKMOUSEEVENT) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn TrackMouseEvent(event: &mut TRACKMOUSEEVENT) -> BOOL {
+    // SAFETY: `event` is a live reference.
     unsafe { raw::UI::Input::KeyboardAndMouse::TrackMouseEvent(event) }
 }
 
@@ -323,30 +432,53 @@ pub fn watch_foreground(handler: fn()) {
     }
 }
 
-pub fn Shell_NotifyIconW(message: NOTIFY_ICON_MESSAGE, data: *const NOTIFYICONDATAW) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn Shell_NotifyIconW(message: NOTIFY_ICON_MESSAGE, data: &NOTIFYICONDATAW) -> BOOL {
+    // SAFETY: `data` is a live reference.
     unsafe { raw::UI::Shell::Shell_NotifyIconW(message, data) }
 }
 
-pub fn ShellExecuteExW(info: *mut SHELLEXECUTEINFOW) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn ShellExecuteExW(info: &mut SHELLEXECUTEINFOW) -> BOOL {
+    // SAFETY: `info` is a live reference.
     unsafe { raw::UI::Shell::ShellExecuteExW(info) }
 }
 
-pub fn SHGetFileInfoW(
-    path: PCWSTR,
-    attributes: FILE_FLAGS_AND_ATTRIBUTES,
-    info: *mut SHFILEINFOW,
-    size: u32,
-    flags: SHGFI_FLAGS,
-) -> usize {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::Shell::SHGetFileInfoW(path, attributes, info, size, flags) }
+pub fn load_file_icon(path: &str) -> Option<HICON> {
+    let path = crate::util::wide(path);
+    let mut icon: HICON = std::ptr::null_mut();
+    // SAFETY: the path is NUL-terminated; `icon` is a live out-local.
+    let extracted = unsafe {
+        raw::UI::WindowsAndMessaging::PrivateExtractIconsW(
+            path.as_ptr(),
+            0,
+            64,
+            64,
+            &mut icon,
+            std::ptr::null_mut(),
+            1,
+            0,
+        )
+    };
+    if extracted > 0 && !icon.is_null() {
+        return Some(icon);
+    }
+    let mut info = SHFILEINFOW::default();
+    // SAFETY: path is NUL-terminated; `info` is a sized live local.
+    let result = unsafe {
+        raw::UI::Shell::SHGetFileInfoW(
+            path.as_ptr(),
+            0,
+            &mut info,
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
+    };
+    (result != 0 && !info.hIcon.is_null()).then_some(info.hIcon)
 }
 
-pub fn AppendMenuW(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: PCWSTR) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::AppendMenuW(menu, flags, id, text) }
+pub fn AppendMenuW(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: &str) -> BOOL {
+    let text = crate::util::wide(text);
+    // SAFETY: `text` is a NUL-terminated local buffer.
+    unsafe { raw::UI::WindowsAndMessaging::AppendMenuW(menu, flags, id, text.as_ptr()) }
 }
 
 pub fn CreatePopupMenu() -> HMENU {
@@ -361,8 +493,8 @@ pub fn DestroyMenu(menu: HMENU) -> BOOL {
 
 pub fn CreateWindowExW(
     ex_style: WINDOW_EX_STYLE,
-    class: PCWSTR,
-    title: PCWSTR,
+    class: &str,
+    title: &str,
     style: WINDOW_STYLE,
     x: i32,
     y: i32,
@@ -371,12 +503,25 @@ pub fn CreateWindowExW(
     parent: HWND,
     menu: HMENU,
     instance: HINSTANCE,
-    param: *const core::ffi::c_void,
 ) -> HWND {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+    let class = crate::util::wide(class);
+    let title = crate::util::wide(title);
+    // SAFETY: class and title are NUL-terminated local buffers; no creation
+    // parameter is used.
     unsafe {
         raw::UI::WindowsAndMessaging::CreateWindowExW(
-            ex_style, class, title, style, x, y, width, height, parent, menu, instance, param,
+            ex_style,
+            class.as_ptr(),
+            title.as_ptr(),
+            style,
+            x,
+            y,
+            width,
+            height,
+            parent,
+            menu,
+            instance,
+            std::ptr::null(),
         )
     }
 }
@@ -391,28 +536,28 @@ pub fn DestroyWindow(hwnd: HWND) -> BOOL {
     unsafe { raw::UI::WindowsAndMessaging::DestroyWindow(hwnd) }
 }
 
-pub fn RegisterClassW(class: *const WNDCLASSW) -> u16 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn RegisterClassW(class: &WNDCLASSW) -> u16 {
+    // SAFETY: `class` is a live reference; Win32 only reads it during the call.
     unsafe { raw::UI::WindowsAndMessaging::RegisterClassW(class) }
 }
 
-pub fn DispatchMessageW(msg: *const MSG) -> LRESULT {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn DispatchMessageW(msg: &MSG) -> LRESULT {
+    // SAFETY: `msg` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::DispatchMessageW(msg) }
 }
 
-pub fn TranslateMessage(msg: *const MSG) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn TranslateMessage(msg: &MSG) -> BOOL {
+    // SAFETY: `msg` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::TranslateMessage(msg) }
 }
 
-pub fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn GetMessageW(msg: &mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
+    // SAFETY: `msg` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetMessageW(msg, hwnd, min, max) }
 }
 
-pub fn PeekMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn PeekMessageW(msg: &mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
+    // SAFETY: `msg` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::PeekMessageW(msg, hwnd, min, max, remove) }
 }
 
@@ -431,8 +576,8 @@ pub fn SendMessageW(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
     unsafe { raw::UI::WindowsAndMessaging::SendMessageW(hwnd, message, wparam, lparam) }
 }
 
-pub fn GetCursorPos(point: *mut POINT) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn GetCursorPos(point: &mut POINT) -> BOOL {
+    // SAFETY: `point` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetCursorPos(point) }
 }
 
@@ -481,18 +626,20 @@ pub fn GetWindowTextLengthW(hwnd: HWND) -> i32 {
     unsafe { raw::UI::WindowsAndMessaging::GetWindowTextLengthW(hwnd) }
 }
 
-pub fn GetWindowTextW(hwnd: HWND, text: PWSTR, max: i32) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::GetWindowTextW(hwnd, text, max) }
+pub fn GetWindowTextW(hwnd: HWND, text: &mut [u16]) -> i32 {
+    // SAFETY: `text` is a live slice.
+    unsafe {
+        raw::UI::WindowsAndMessaging::GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32)
+    }
 }
 
-pub fn GetWindowThreadProcessId(hwnd: HWND, pid: *mut u32) -> u32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn GetWindowThreadProcessId(hwnd: HWND, pid: &mut u32) -> u32 {
+    // SAFETY: `pid` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, pid) }
 }
 
-pub fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn GetWindowRect(hwnd: HWND, rect: &mut RECT) -> BOOL {
+    // SAFETY: `rect` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetWindowRect(hwnd, rect) }
 }
 
@@ -501,14 +648,23 @@ pub fn GetSystemMetrics(index: SYSTEM_METRICS_INDEX) -> i32 {
     unsafe { raw::UI::WindowsAndMessaging::GetSystemMetrics(index) }
 }
 
-pub fn FindWindowW(class: PCWSTR, title: PCWSTR) -> HWND {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::FindWindowW(class, title) }
+pub fn FindWindowW(class: &str, title: Option<&str>) -> HWND {
+    let class = crate::util::wide(class);
+    let title = title.map(crate::util::wide);
+    // SAFETY: the class is NUL-terminated; the title is either absent or live.
+    unsafe {
+        raw::UI::WindowsAndMessaging::FindWindowW(
+            class.as_ptr(),
+            title.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+        )
+    }
 }
 
-pub fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: BOOL) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::Graphics::Gdi::InvalidateRect(hwnd, rect, erase) }
+pub fn InvalidateRect(hwnd: HWND, rect: Option<&RECT>, erase: BOOL) -> BOOL {
+    // SAFETY: `rect` is either absent or a live reference.
+    unsafe {
+        raw::Graphics::Gdi::InvalidateRect(hwnd, rect.map_or(std::ptr::null(), |r| r), erase)
+    }
 }
 
 pub fn SetWindowPos(
@@ -546,13 +702,13 @@ pub fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) ->
     unsafe { raw::Graphics::Gdi::CreateRoundRectRgn(x1, y1, x2, y2, w, h) }
 }
 
-pub fn BeginPaint(hwnd: HWND, paint: *mut PAINTSTRUCT) -> HDC {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn BeginPaint(hwnd: HWND, paint: &mut PAINTSTRUCT) -> HDC {
+    // SAFETY: `paint` is a live reference.
     unsafe { raw::Graphics::Gdi::BeginPaint(hwnd, paint) }
 }
 
-pub fn EndPaint(hwnd: HWND, paint: *const PAINTSTRUCT) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn EndPaint(hwnd: HWND, paint: &PAINTSTRUCT) -> BOOL {
+    // SAFETY: `paint` is a live reference.
     unsafe { raw::Graphics::Gdi::EndPaint(hwnd, paint) }
 }
 
@@ -606,8 +762,8 @@ pub fn GetStockObject(object: GET_STOCK_OBJECT_FLAGS) -> HGDIOBJ {
     unsafe { raw::Graphics::Gdi::GetStockObject(object) }
 }
 
-pub fn FillRect(dc: HDC, rect: *const RECT, brush: HBRUSH) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn FillRect(dc: HDC, rect: &RECT, brush: HBRUSH) -> i32 {
+    // SAFETY: `rect` is a live reference.
     unsafe { raw::Graphics::Gdi::FillRect(dc, rect, brush) }
 }
 
@@ -645,9 +801,10 @@ pub fn CreateFontW(
     clip_precision: u32,
     quality: u32,
     pitch: u32,
-    face: PCWSTR,
+    face: &str,
 ) -> HFONT {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+    let face = crate::util::wide(face);
+    // SAFETY: `face` is a NUL-terminated local buffer.
     unsafe {
         raw::Graphics::Gdi::CreateFontW(
             height,
@@ -663,14 +820,15 @@ pub fn CreateFontW(
             clip_precision,
             quality,
             pitch,
-            face,
+            face.as_ptr(),
         )
     }
 }
 
-pub fn DrawTextW(dc: HDC, text: PCWSTR, count: i32, rect: *mut RECT, format: DRAW_TEXT_FORMAT) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::Graphics::Gdi::DrawTextW(dc, text, count, rect, format) }
+pub fn DrawTextW(dc: HDC, text: &str, rect: &mut RECT, format: DRAW_TEXT_FORMAT) -> i32 {
+    let text = crate::util::wide(text);
+    // SAFETY: `text` is NUL-terminated and `rect` is a live reference.
+    unsafe { raw::Graphics::Gdi::DrawTextW(dc, text.as_ptr(), -1, rect, format) }
 }
 
 pub fn DrawIconEx(
@@ -696,56 +854,59 @@ pub fn DestroyIcon(icon: HICON) -> BOOL {
 }
 
 pub fn CreateIconFromResourceEx(
-    bits: *const u8,
-    size: u32,
+    bits: &[u8],
     icon: BOOL,
     version: u32,
     width: i32,
     height: i32,
     flags: IMAGE_FLAGS,
 ) -> HICON {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+    // SAFETY: `bits` is a live slice.
     unsafe {
         raw::UI::WindowsAndMessaging::CreateIconFromResourceEx(
-            bits, size, icon, version, width, height, flags,
+            bits.as_ptr(),
+            bits.len() as u32,
+            icon,
+            version,
+            width,
+            height,
+            flags,
         )
     }
 }
 
-pub fn LoadIconW(instance: HINSTANCE, name: PCWSTR) -> HICON {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::LoadIconW(instance, name) }
+pub fn LoadIconW(instance: HINSTANCE, name: u16) -> HICON {
+    // SAFETY: the resource name is the integer id, not a pointer to memory.
+    unsafe {
+        raw::UI::WindowsAndMessaging::LoadIconW(
+            instance,
+            std::ptr::without_provenance(name as usize),
+        )
+    }
 }
 
 pub fn LoadImageW(
     instance: HINSTANCE,
-    name: PCWSTR,
+    name: u16,
     kind: GDI_IMAGE_TYPE,
     width: i32,
     height: i32,
     flags: IMAGE_FLAGS,
 ) -> HANDLE {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::LoadImageW(instance, name, kind, width, height, flags) }
-}
-
-pub fn PrivateExtractIconsW(
-    file: PCWSTR,
-    index: i32,
-    width: i32,
-    height: i32,
-    icon: *mut HICON,
-    id: *mut u32,
-    count: u32,
-    flags: u32,
-) -> u32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+    // SAFETY: the resource name is the integer id, not a pointer to memory.
     unsafe {
-        raw::UI::WindowsAndMessaging::PrivateExtractIconsW(
-            file, index, width, height, icon, id, count, flags,
+        raw::UI::WindowsAndMessaging::LoadImageW(
+            instance,
+            std::ptr::without_provenance(name as usize),
+            kind,
+            width,
+            height,
+            flags,
         )
     }
 }
+
+
 
 pub fn SetWindowsHookExW(
     hook: WINDOWS_HOOK_ID,
@@ -767,8 +928,8 @@ pub fn CallNextHookEx(hook: HHOOK, code: i32, wparam: WPARAM, lparam: LPARAM) ->
     unsafe { raw::UI::WindowsAndMessaging::CallNextHookEx(hook, code, wparam, lparam) }
 }
 
-pub fn GetMonitorInfoW(monitor: HMONITOR, info: *mut MONITORINFO) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+pub fn GetMonitorInfoW(monitor: HMONITOR, info: &mut MONITORINFO) -> BOOL {
+    // SAFETY: `info` is a live reference.
     unsafe { raw::Graphics::Gdi::GetMonitorInfoW(monitor, info) }
 }
 
@@ -777,14 +938,16 @@ pub fn MonitorFromPoint(point: POINT, flags: MONITOR_FROM_FLAGS) -> HMONITOR {
     unsafe { raw::Graphics::Gdi::MonitorFromPoint(point, flags) }
 }
 
-pub fn DwmSetWindowAttribute(
-    hwnd: HWND,
-    attribute: u32,
-    data: *const core::ffi::c_void,
-    size: u32,
-) -> HRESULT {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::Graphics::Dwm::DwmSetWindowAttribute(hwnd, attribute, data, size) }
+pub fn DwmSetWindowAttribute(hwnd: HWND, attribute: u32, data: &[u8]) -> HRESULT {
+    // SAFETY: `data` is a live slice.
+    unsafe {
+        raw::Graphics::Dwm::DwmSetWindowAttribute(
+            hwnd,
+            attribute,
+            data.as_ptr().cast(),
+            data.len() as u32,
+        )
+    }
 }
 
 pub fn TrackPopupMenu(
@@ -792,13 +955,19 @@ pub fn TrackPopupMenu(
     flags: TRACK_POPUP_MENU_FLAGS,
     x: i32,
     y: i32,
-    reserved: i32,
     owner: HWND,
-    rect: *const RECT,
 ) -> BOOL {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
+    // SAFETY: the menu and owner are live handles; no rectangle filter is used.
     unsafe {
-        raw::UI::WindowsAndMessaging::TrackPopupMenu(menu, flags, x, y, reserved, owner, rect)
+        raw::UI::WindowsAndMessaging::TrackPopupMenu(
+            menu,
+            flags,
+            x,
+            y,
+            0,
+            owner,
+            std::ptr::null(),
+        )
     }
 }
 

@@ -10,7 +10,6 @@ use std::ptr;
 
 
 
-use crate::util;
 
 pub const CALLBACK_MESSAGE: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 11;
 
@@ -134,7 +133,7 @@ pub fn show_menu(hwnd: isize) {
         let login = crate::shell::login::is_enabled();
         menu_string(menu, ID_LOGIN, "Start at Login", login);
         menu_string(menu, ID_RESTORE, "Restore Caps Lock", false);
-        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        AppendMenuW(menu, MF_SEPARATOR, 0, "");
         menu_string(menu, ID_QUIT, "Quit Mojito", false);
 
         let mut point = POINT::default();
@@ -145,9 +144,7 @@ pub fn show_menu(hwnd: isize) {
             TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
             point.x,
             point.y,
-            0,
             hwnd,
-            ptr::null(),
         );
         DestroyMenu(menu);
         // Documented workaround so the menu dismisses when a click lands
@@ -167,12 +164,8 @@ pub fn command(id: usize) -> Option<MenuCommand> {
 }
 
 fn menu_string(menu: HMENU, id: usize, text: &str, checked: bool) {
-    let wide = util::wide(text);
     let flags = MF_STRING | if checked { MF_CHECKED } else { 0 };
-    // SAFETY: the caller holds a live menu; the text is NUL-terminated.
-    {
-        AppendMenuW(menu, flags, id, wide.as_ptr());
-    }
+    AppendMenuW(menu, flags, id, text);
 }
 
 fn write_tip(data: &mut NOTIFYICONDATAW, tip: &str) {
@@ -186,8 +179,7 @@ fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
     // SAFETY: the PNG bytes are a static, live slice.
     let icon = {
         CreateIconFromResourceEx(
-            STATUS_PNG_32.as_ptr(),
-            STATUS_PNG_32.len() as u32,
+            STATUS_PNG_32,
             1,
             0x0003_0000,
             32,
@@ -199,6 +191,6 @@ fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
         return (icon, true);
     }
     // SAFETY: a stock icon handle is shared and must not be destroyed.
-    let icon = { LoadIconW(ptr::null_mut(), IDI_APPLICATION) };
+    let icon = { LoadIconW(ptr::null_mut(), 32512) };
     (icon, false)
 }

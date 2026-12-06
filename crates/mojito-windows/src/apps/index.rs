@@ -128,7 +128,7 @@ fn window_title(hwnd: HWND) -> String {
     }
     let mut buffer = vec![0u16; len as usize + 1];
     // SAFETY: buffer length matches the requested count plus the terminator.
-    let written = { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    let written = GetWindowTextW(hwnd, &mut buffer);
     if written <= 0 {
         return String::new();
     }

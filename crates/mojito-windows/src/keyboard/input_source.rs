@@ -6,7 +6,6 @@
 //! matching the Caps Lock behavior the macOS remap restores.
 use crate::win32::*;
 
-use std::ptr;
 use std::sync::Mutex;
 
 
@@ -17,25 +16,15 @@ fn hkl_id(hkl: windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL) -> isize {
 }
 
 fn layouts() -> Vec<windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL> {
-    // SAFETY: a null list asks for the count; the second call fills a buffer
-    // of exactly that size.
-    {
-        let count = GetKeyboardLayoutList(0, ptr::null_mut());
-        if count <= 0 {
-            return Vec::new();
-        }
-        let mut list = vec![ptr::null_mut(); count as usize];
-        let written = GetKeyboardLayoutList(count, list.as_mut_ptr());
-        list.truncate(written.max(0) as usize);
-        list
-    }
+    GetKeyboardLayoutList()
 }
 
 fn current_layout(foreground: windows_sys::Win32::Foundation::HWND) -> isize {
     // SAFETY: both calls only read window/thread state; a null pid out-pointer
     // is accepted.
     {
-        let thread = GetWindowThreadProcessId(foreground, ptr::null_mut());
+        let mut ignored = 0;
+        let thread = GetWindowThreadProcessId(foreground, &mut ignored);
         hkl_id(GetKeyboardLayout(thread))
     }
 }

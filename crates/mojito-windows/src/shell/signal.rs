@@ -3,18 +3,14 @@
 //! hub is not running the message is simply dropped.
 use crate::win32::*;
 
-use std::ptr;
 
 
 
 
 use super::messages::{MAIN_CLASS, WM_MOJITO_CAPTURE, WM_MOJITO_RELOAD};
-use crate::util;
 
 pub fn hub_window() -> HWND {
-    let class = util::wide(MAIN_CLASS);
-    // SAFETY: a NUL-terminated class name; no title filter.
-    FindWindowW(class.as_ptr(), ptr::null())
+    FindWindowW(MAIN_CLASS, None)
 }
 
 pub fn reload() {

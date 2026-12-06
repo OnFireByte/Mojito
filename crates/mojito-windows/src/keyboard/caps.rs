@@ -64,7 +64,7 @@ fn clear_caps_if_on() {
     let events = [event(true), event(false)];
     // SAFETY: two initialized keyboard INPUT structures.
     {
-        SendInput(2, events.as_ptr(), size_of::<INPUT>() as i32);
+        SendInput(&events);
     }
 }
 

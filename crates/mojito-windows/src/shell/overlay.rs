@@ -147,26 +147,22 @@ impl Drop for Fonts {
 
 fn font(scale: f32, points: f32, weight: u32, face: &str) -> HFONT {
     let height = -((points * scale).round() as i32).max(1);
-    let face = util::wide(face);
-    // SAFETY: a NUL-terminated face name and plain metric arguments.
-    {
-        CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            weight as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET as u32,
-            OUT_DEFAULT_PRECIS as u32,
-            CLIP_DEFAULT_PRECIS as u32,
-            CLEARTYPE_QUALITY as u32,
-            (DEFAULT_PITCH | FF_DONTCARE) as u32,
-            face.as_ptr(),
-        )
-    }
+    CreateFontW(
+        height,
+        0,
+        0,
+        0,
+        weight as i32,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET as u32,
+        OUT_DEFAULT_PRECIS as u32,
+        CLIP_DEFAULT_PRECIS as u32,
+        CLEARTYPE_QUALITY as u32,
+        (DEFAULT_PITCH | FF_DONTCARE) as u32,
+        face,
+    )
 }
 
 struct OverlayState {
@@ -194,7 +190,7 @@ impl Switcher {
         // SAFETY: standard window-class registration; the class name buffer
         // only needs to live for the call.
         {
-            let module = GetModuleHandleW(ptr::null());
+            let module = module();
             let class = util::wide(CLASS);
             let wc = WNDCLASSW {
                 style: 0,
@@ -209,11 +205,10 @@ impl Switcher {
                 lpszClassName: class.as_ptr(),
             };
             RegisterClassW(&wc);
-            let title = util::wide("Mojito");
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                class.as_ptr(),
-                title.as_ptr(),
+                CLASS,
+                "Mojito",
                 WS_POPUP,
                 0,
                 0,
@@ -222,7 +217,6 @@ impl Switcher {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 module,
-                ptr::null(),
             );
             assert!(!hwnd.is_null(), "could not create the switcher window");
             SetLayeredWindowAttributes(hwnd, 0, 247, LWA_ALPHA);
@@ -233,22 +227,15 @@ impl Switcher {
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                (&no_round as *const i32).cast(),
-                size_of::<i32>() as u32,
+                &no_round.to_ne_bytes(),
             );
             let no_border = DWMWA_COLOR_NONE;
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_BORDER_COLOR as u32,
-                (&no_border as *const u32).cast(),
-                size_of::<u32>() as u32,
-            );
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &no_border.to_ne_bytes());
             let dark = 1i32;
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-                (&dark as *const i32).cast(),
-                size_of::<i32>() as u32,
+                &dark.to_ne_bytes(),
             );
             let scale = dpi_scale(hwnd);
             OVERLAY.with_borrow_mut(|slot| {
@@ -301,7 +288,7 @@ impl Switcher {
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
                 ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
-                InvalidateRect(state.hwnd, ptr::null(), 1);
+                InvalidateRect(state.hwnd, None, 1);
             }
             install_mouse_hook(state);
         });
@@ -379,7 +366,7 @@ unsafe extern "system" fn window_proc(
                     state.mouse_tracking = false;
                     // SAFETY: invalidating this window.
                     {
-                        InvalidateRect(hwnd, ptr::null(), 1);
+                        InvalidateRect(hwnd, None, 1);
                     }
                 }
             });
@@ -418,7 +405,7 @@ fn update_hover(hwnd: HWND, lparam: LPARAM) {
                 TrackMouseEvent(&mut event);
             }
             if changed {
-                InvalidateRect(hwnd, ptr::null(), 1);
+                InvalidateRect(hwnd, None, 1);
             }
         }
     });
@@ -642,22 +629,16 @@ fn draw_note(hdc: HDC, state: &OverlayState, index: usize, note: &str) {
 }
 
 fn text(hdc: HDC, value: &str, font: HFONT, color: COLORREF, mut rect: RECT, format: u32) {
-    let wide = util::wide(value);
-    // SAFETY: font and HDC are live for the duration of the paint, and the
-    // text buffer is NUL-terminated.
-    {
-        let old = SelectObject(hdc, font);
-        SetTextColor(hdc, color);
-        SetBkMode(hdc, TRANSPARENT as i32);
-        DrawTextW(
-            hdc,
-            wide.as_ptr(),
-            -1,
-            &mut rect,
-            format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
-        );
-        SelectObject(hdc, old);
-    }
+    let old = SelectObject(hdc, font);
+    SetTextColor(hdc, color);
+    SetBkMode(hdc, TRANSPARENT as i32);
+    DrawTextW(
+        hdc,
+        value,
+        &mut rect,
+        format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    SelectObject(hdc, old);
 }
 
 fn round_rect(hdc: HDC, rect: RECT, color: COLORREF, radius: i32) {

@@ -8,7 +8,6 @@
 use crate::win32::*;
 
 use std::collections::BTreeMap;
-use std::ptr;
 use std::sync::mpsc::Sender;
 
 
@@ -61,110 +60,45 @@ fn registry_apps() -> Vec<CatalogApp> {
 }
 
 fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
-    let subkey = crate::util::wide("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths");
-    let mut key: HKEY = ptr::null_mut();
-    // SAFETY: the subkey is NUL-terminated and `key` is a valid out-pointer.
-    let opened = { RegOpenKeyExW(root, subkey.as_ptr(), 0, KEY_READ | view, &mut key) };
-    if opened != ERROR_SUCCESS {
+    let Some(key) = reg_open(
+        root,
+        "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths",
+        KEY_READ | view,
+    ) else {
         return;
-    }
-    let mut index = 0;
-    loop {
-        let mut name = [0u16; 256];
-        let mut name_len = name.len() as u32;
-        // SAFETY: name is a live buffer of `name_len` UTF-16 units; optional
-        // class/time out-pointers are legitimately null.
-        let result = {
-            RegEnumKeyExW(
-                key,
-                index,
-                name.as_mut_ptr(),
-                &mut name_len,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+    };
+    for name in reg_subkeys(key) {
+        let Some(child) = reg_open(key, &name, KEY_READ) else {
+            continue;
         };
-        if result != ERROR_SUCCESS {
-            break;
-        }
-        index += 1;
-        let mut child: HKEY = ptr::null_mut();
-        // SAFETY: `name` is now NUL-terminated by the API.
-        if { RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) } == ERROR_SUCCESS {
-            if let Some(value) = default_string(child)
-                && let Some(path) = clean_exe_path(&value)
-            {
+        if let Some((kind, data)) = reg_query(child, "")
+            && (kind == REG_SZ || kind == REG_EXPAND_SZ)
+            && data.len() >= 2
+        {
+            let units: Vec<u16> = data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|chunk| u16::from_le_bytes(*chunk))
+                .collect();
+            let value = crate::util::from_wide(&units);
+            if let Some(path) = clean_exe_path(&value) {
                 let stem = crate::util::exe_stem(&path);
-                let display = if stem.is_empty() {
-                    crate::util::from_wide(&name[..name_len as usize])
-                } else {
-                    stem
-                };
                 apps.push(CatalogApp {
-                    name: display,
+                    name: if stem.is_empty() { name.clone() } else { stem },
                     bundle_id: path,
                 });
             }
-            // SAFETY: closing a handle this function opened.
-            {
-                RegCloseKey(child);
-            }
         }
+        reg_close(child);
     }
-    // SAFETY: closing the key this function opened.
-    {
-        RegCloseKey(key);
-    }
-}
-
-fn default_string(key: HKEY) -> Option<String> {
-    let empty = crate::util::wide("");
-    let mut kind = 0u32;
-    let mut size = 0u32;
-    // SAFETY: a null data pointer asks for the required size.
-    let first = {
-        RegQueryValueExW(
-            key,
-            empty.as_ptr(),
-            ptr::null(),
-            &mut kind,
-            ptr::null_mut(),
-            &mut size,
-        )
-    };
-    if first != ERROR_SUCCESS || (kind != REG_SZ && kind != REG_EXPAND_SZ) || size < 2 {
-        return None;
-    }
-    let mut buffer = vec![0u8; size as usize];
-    // SAFETY: buffer has exactly the size the API just requested.
-    let second = {
-        RegQueryValueExW(
-            key,
-            empty.as_ptr(),
-            ptr::null(),
-            &mut kind,
-            buffer.as_mut_ptr(),
-            &mut size,
-        )
-    };
-    if second != ERROR_SUCCESS {
-        return None;
-    }
-    let units: Vec<u16> = buffer
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|chunk| u16::from_le_bytes(*chunk))
-        .collect();
-    Some(crate::util::from_wide(&units))
+    reg_close(key);
 }
 
 /// A registered value may be quoted and may include arguments. Keep the
 /// executable part only, after expanding `%ProgramFiles%`-style variables.
 fn clean_exe_path(value: &str) -> Option<String> {
-    let expanded = expand(value);
+    let expanded = crate::win32::expand_environment(value);
     let text = expanded.trim();
     let path = if let Some(rest) = text.strip_prefix('"') {
         rest.split('"').next().unwrap_or(rest)
@@ -181,20 +115,4 @@ fn clean_exe_path(value: &str) -> Option<String> {
     }
 }
 
-fn expand(value: &str) -> String {
-    let source = crate::util::wide(value);
-    // SAFETY: a valid NUL-terminated source and a local sized buffer.
-    {
-        let mut buffer = vec![0u16; 1024];
-        let needed =
-            ExpandEnvironmentStringsW(source.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32);
-        if needed == 0 {
-            return value.to_string();
-        }
-        if needed as usize > buffer.len() {
-            buffer.resize(needed as usize, 0);
-            ExpandEnvironmentStringsW(source.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32);
-        }
-        crate::util::from_wide(&buffer)
-    }
-}
+

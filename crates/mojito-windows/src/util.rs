@@ -38,23 +38,7 @@ pub fn is_app_window(hwnd: HWND) -> bool {
 /// PROCESS_QUERY_LIMITED_INFORMATION, which a low-privilege process may ask
 /// for on any ordinary process.
 pub fn process_path(pid: u32) -> Option<String> {
-    // SAFETY: OpenProcess returns INVALID_HANDLE_VALUE or null on failure, and
-    // the handle is closed exactly once.
-    {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-            return None;
-        }
-        let mut buffer = vec![0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let ok =
-            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut size);
-        CloseHandle(handle);
-        if ok == 0 {
-            return None;
-        }
-        Some(from_wide(&buffer[..size as usize]))
-    }
+    crate::win32::process_path(pid)
 }
 
 pub fn exe_stem(path: &str) -> String {

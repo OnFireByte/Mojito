@@ -7,7 +7,6 @@
 //! hand-off from a background process.
 use crate::win32::*;
 
-use std::ptr;
 use std::time::{Duration, Instant};
 
 use mojito_core::AppRef;
@@ -152,7 +151,9 @@ fn window_thread(hwnd: HWND) -> u32 {
     }
     // SAFETY: read-only thread id query.
     {
-        crate::win32::GetWindowThreadProcessId(hwnd, ptr::null_mut())
+        let mut pid = 0;
+    crate::win32::GetWindowThreadProcessId(hwnd, &mut pid);
+    pid
     }
 }
 

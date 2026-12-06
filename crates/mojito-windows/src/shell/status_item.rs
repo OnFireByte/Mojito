@@ -6,7 +6,6 @@
 use crate::util;
 use crate::win32::*;
 
-use std::ptr;
 
 
 
@@ -28,8 +27,8 @@ pub fn set_window_icon(hwnd: isize) {
     // SAFETY: `hwnd` comes from the live window; the icon resource id is the
     // one winresource assigns to the executable's first icon.
     {
-        let module = GetModuleHandleW(ptr::null());
-        let resource = ptr::without_provenance::<u16>(1);
+        let module = module();
+        let resource = 1u16;
         let big = LoadImageW(
             module,
             resource,

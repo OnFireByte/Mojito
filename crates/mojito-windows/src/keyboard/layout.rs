@@ -8,7 +8,6 @@
 //! Windows itself still reports US QWERTY.
 use crate::win32::*;
 
-use std::ptr;
 use std::sync::Mutex;
 
 use mojito_core::PhysicalKey;
@@ -67,7 +66,8 @@ fn current_hkl() -> HKL {
         let thread = if foreground.is_null() {
             0
         } else {
-            GetWindowThreadProcessId(foreground, ptr::null_mut())
+            let mut ignored = 0;
+            GetWindowThreadProcessId(foreground, &mut ignored)
         };
         GetKeyboardLayout(thread)
     }
@@ -116,62 +116,32 @@ pub fn installed() -> Vec<LayoutInfo> {
         id: COLEMAK_DH_ID.into(),
         name: "Colemak-DH".into(),
     }];
-    let handles = layout_list();
-    // Switching the calling thread's layout briefly is the only public way to
-    // ask an HKL for its KLID string. Restore the original immediately.
-    // SAFETY: every handle comes from the system list, and the original layout
-    // is restored before returning.
-    {
-        let previous = GetKeyboardLayout(0);
-        for hkl in handles {
-            ActivateKeyboardLayout(hkl, 0);
-            let mut klid = [0u16; KL_NAMELENGTH as usize];
-            let klid = if GetKeyboardLayoutNameW(klid.as_mut_ptr()) != 0 {
-                crate::util::from_wide(&klid)
-            } else {
-                String::new()
-            };
-            let lang = (hkl as usize & 0xFFFF) as u32;
-            let mut name = [0u16; 128];
-            let len = GetLocaleInfoW(
-                lang,
-                LOCALE_SLOCALIZEDDISPLAYNAME,
-                name.as_mut_ptr(),
-                name.len() as i32,
-            );
-            let locale = if len > 0 {
-                crate::util::from_wide(&name[..len as usize - 1])
-            } else {
+    let handles = GetKeyboardLayoutList();
+    let previous = GetKeyboardLayout(0);
+    for hkl in handles {
+        ActivateKeyboardLayout(hkl, 0);
+        let klid = GetKeyboardLayoutNameW();
+        let lang = (hkl as usize & 0xFFFF) as u32;
+        let locale = {
+            let name = GetLocaleInfoW(lang, LOCALE_SLOCALIZEDDISPLAYNAME);
+            if name.is_empty() {
                 format!("Keyboard {:#x}", hkl as usize)
-            };
-            let name = if klid.is_empty() {
-                locale
             } else {
-                format!("{locale} ({klid})")
-            };
-            layouts.push(LayoutInfo {
-                id: format!("{:#x}", hkl as usize),
-                name,
-            });
-        }
-        ActivateKeyboardLayout(previous, 0);
+                name
+            }
+        };
+        let name = if klid.is_empty() {
+            locale
+        } else {
+            format!("{locale} ({klid})")
+        };
+        layouts.push(LayoutInfo {
+            id: format!("{:#x}", hkl as usize),
+            name,
+        });
     }
+    ActivateKeyboardLayout(previous, 0);
     layouts
-}
-
-fn layout_list() -> Vec<HKL> {
-    // SAFETY: a null list asks for the count; the second call fills a buffer of
-    // exactly that size.
-    {
-        let count = GetKeyboardLayoutList(0, ptr::null_mut());
-        if count <= 0 {
-            return Vec::new();
-        }
-        let mut list = vec![ptr::null_mut(); count as usize];
-        let written = GetKeyboardLayoutList(count, list.as_mut_ptr());
-        list.truncate(written.max(0) as usize);
-        list
-    }
 }
 
 fn colemak_dh(key: PhysicalKey) -> Option<char> {
