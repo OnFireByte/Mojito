@@ -9,6 +9,9 @@ arc-swap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[build-dependencies]
+winresource = "0.1.34"
+
 # The settings window is rune on both desktop platforms; the main process of
 # each platform owns its native switcher and never initializes rune.
 [target.'cfg(target_os = "macos")'.dependencies]

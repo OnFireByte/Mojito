@@ -58,6 +58,7 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 - Caps Lock is consumed by a `WH_KEYBOARD_LL` hook, so there is no registry remap, no reboot, and quitting the app restores normal Caps Lock behavior. The hook also owns Alt+Tab while the switcher trigger allows it.
 - Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Installed layouts are selectable in Settings → Behavior → Key hints.
 - App icons are extracted at 64 px and painted with halftone downscaling, so they stay sharp on high-DPI displays.
+- `crates/mojito/build.rs` embeds `app/mojito.ico` and Windows version metadata into the executable. Regenerate the icon from the source art with `scripts/make-ico.ps1`.
 - Live-list order is `EnumWindows` z-order grouped by process; switching resolves the process by executable path, restores minimized windows, and uses the `AttachThreadInput` foreground workaround when needed.
 - The settings catalog is the union of running apps and executables registered under `App Paths`; the executable path is the app's identity.
 
