@@ -1,6 +1,11 @@
-//! Windows backend: a low-level key hook, the pure engine inline, native
-//! app switching, and one GDI popup. The main process never initializes rune;
-//! the settings window is rune in its own process.
+//! All Windows contact lives here: the keyboard hook and synthesis, the app
+//! index and switching, the notification-area icon, the native switcher
+//! window, input-language toggling, and the hub's message loop.
+//!
+//! The main process deliberately uses plain Win32 rather than a UI framework:
+//! the idle footprint is the requirement, and WinUI 3 would bring a runtime,
+//! a dispatcher, and tens of megabytes in exchange for a single 380 px card.
+//! The settings window is rune, as on macOS, and lives in its own process.
 
 #![cfg(windows)]
 
@@ -15,14 +20,12 @@ macro_rules! sys {
 }
 
 pub mod apps;
-pub mod hub;
 pub mod keyboard;
-mod keymap;
-pub mod layout;
-mod overlay;
-pub mod permission;
-mod win;
+pub mod shell;
+mod util;
 
+/// The settings process calls this when it opens so its Caps Lock badge
+/// reflects the config the hub is already running with.
 pub fn sync_capture_from_config(enabled: bool) {
-    keyboard::set_local(enabled);
+    keyboard::caps::set_local(enabled);
 }

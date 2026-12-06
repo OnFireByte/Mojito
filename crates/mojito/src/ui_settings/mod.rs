@@ -177,11 +177,11 @@ pub fn run_child() {
                 {
                     let _ = window.with_raw_handle(|handle| {
                         if let raw_window_handle::RawWindowHandle::Win32(native) = handle.as_raw() {
-                            mojito_windows::hub::set_window_icon(native.hwnd.get());
+                            mojito_windows::shell::status_item::set_window_icon(native.hwnd.get());
                         }
                     });
                 }
-                platform::activate_self();
+                platform::status_item::activate_self();
             });
         vec![
             WindowSpec::from_app("settings", app)

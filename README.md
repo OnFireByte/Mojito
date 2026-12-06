@@ -56,11 +56,11 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 
 - The main process is plain Win32: a hidden message window, a notification-area icon, and one borderless GDI switcher window that exists hidden. No UI framework is initialized while idle, so the footprint stays small; the settings window is rune in a child process and returns its GPU memory on close.
 - Caps Lock is consumed by a `WH_KEYBOARD_LL` hook, so there is no registry remap, no reboot, and quitting the app restores normal Caps Lock behavior. The hook also owns Alt+Tab while the switcher trigger allows it.
-- Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Choose between **Follow current layout** and **Colemak-DH** in Settings → Behavior → Key hints.
+- Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Installed layouts are selectable in Settings → Behavior → Key hints.
 - App icons are extracted at 64 px and painted with halftone downscaling, so they stay sharp on high-DPI displays.
 - `crates/mojito/build.rs` embeds `app/mojito.ico` and Windows version metadata into the executable. Regenerate the icon from the source art with `scripts/make-ico.ps1`.
 - Live-list order is `EnumWindows` z-order grouped by process; switching resolves the process by executable path, restores minimized windows, and uses the `AttachThreadInput` foreground workaround when needed.
-- The settings catalog lists currently running apps; the executable path is the app's identity.
+- The settings catalog is the union of running apps and executables registered under `App Paths`; the executable path is the app's identity.
 
 ## Project layout
 
