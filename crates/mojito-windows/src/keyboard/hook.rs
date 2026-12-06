@@ -328,18 +328,7 @@ fn send_and_wake<T>(tx: &SyncSender<T>, msg: T, wake: &dyn Fn()) {
 
 fn now() -> Mono {
     static FREQ: OnceLock<i64> = OnceLock::new();
-    let freq = *FREQ.get_or_init(|| {
-        let mut value = 0;
-        // SAFETY: out-pointer to a local i64.
-        {
-            QueryPerformanceFrequency(&mut value);
-        }
-        value.max(1)
-    });
-    let mut counter = 0;
-    // SAFETY: out-pointer to a local i64.
-    {
-        QueryPerformanceCounter(&mut counter);
-    }
+    let freq = *FREQ.get_or_init(|| QueryPerformanceFrequency().max(1));
+    let counter = QueryPerformanceCounter();
     Mono(((counter as u128 * 1_000_000_000u128) / freq as u128) as u64)
 }

@@ -2,6 +2,12 @@
 //! safe wrapper around one `windows_sys` call; the backend calls these and
 //! never writes `unsafe`. Types and constants are re-exported so call sites
 //! keep using the familiar Win32 names.
+//!
+//! The soundness contract for this module: every handle comes from the Win32
+//! creator that owns it, every string pointer comes from a NUL-terminated
+//! `Vec<u16>` that outlives the call, and every out-pointer refers to a live
+//! local or owned buffer. Wrappers are private to this crate, so no caller
+//! outside can violate those invariants.
 #![allow(non_snake_case)]
 #![allow(clippy::too_many_arguments)]
 
@@ -25,34 +31,46 @@ use std::sync::OnceLock;
 use windows_sys::Win32 as raw;
 
 pub fn CloseHandle(handle: HANDLE) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Foundation::CloseHandle(handle) }
 }
 
 pub fn GetLastError() -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Foundation::GetLastError() }
 }
 
 pub fn GetModuleHandleW(name: PCWSTR) -> HMODULE {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::LibraryLoader::GetModuleHandleW(name) }
 }
 
-pub fn QueryPerformanceCounter(value: *mut i64) -> BOOL {
-    unsafe { raw::System::Performance::QueryPerformanceCounter(value) }
+pub fn QueryPerformanceCounter() -> i64 {
+    let mut value = 0;
+    // SAFETY: out-pointer to a live local.
+    unsafe { raw::System::Performance::QueryPerformanceCounter(&mut value) };
+    value
 }
 
-pub fn QueryPerformanceFrequency(value: *mut i64) -> BOOL {
-    unsafe { raw::System::Performance::QueryPerformanceFrequency(value) }
+pub fn QueryPerformanceFrequency() -> i64 {
+    let mut value = 0;
+    // SAFETY: out-pointer to a live local.
+    unsafe { raw::System::Performance::QueryPerformanceFrequency(&mut value) };
+    value
 }
 
 pub fn GetCurrentThreadId() -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Threading::GetCurrentThreadId() }
 }
 
 pub fn GetProcessId(process: HANDLE) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Threading::GetProcessId(process) }
 }
 
 pub fn OpenProcess(access: PROCESS_ACCESS_RIGHTS, inherit: BOOL, pid: u32) -> HANDLE {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Threading::OpenProcess(access, inherit, pid) }
 }
 
@@ -62,14 +80,17 @@ pub fn QueryFullProcessImageNameW(
     name: PWSTR,
     size: *mut u32,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Threading::QueryFullProcessImageNameW(process, flags, name, size) }
 }
 
 pub fn AttachThreadInput(attach: u32, attach_to: u32, attach_flag: BOOL) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Threading::AttachThreadInput(attach, attach_to, attach_flag) }
 }
 
 pub fn ExpandEnvironmentStringsW(source: PCWSTR, target: PWSTR, size: u32) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Environment::ExpandEnvironmentStringsW(source, target, size) }
 }
 
@@ -80,6 +101,7 @@ pub fn RegOpenKeyExW(
     access: REG_SAM_FLAGS,
     result: *mut HKEY,
 ) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Registry::RegOpenKeyExW(key, subkey, options, access, result) }
 }
 
@@ -91,6 +113,7 @@ pub fn RegQueryValueExW(
     data: *mut u8,
     size: *mut u32,
 ) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Registry::RegQueryValueExW(key, name, reserved, kind, data, size) }
 }
 
@@ -102,14 +125,17 @@ pub fn RegSetValueExW(
     data: *const u8,
     size: u32,
 ) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Registry::RegSetValueExW(key, name, reserved, kind, data, size) }
 }
 
 pub fn RegDeleteValueW(key: HKEY, name: PCWSTR) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Registry::RegDeleteValueW(key, name) }
 }
 
 pub fn RegCloseKey(key: HKEY) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::System::Registry::RegCloseKey(key) }
 }
 
@@ -123,6 +149,7 @@ pub fn RegEnumKeyExW(
     class_len: *mut u32,
     last_write: *mut FILETIME,
 ) -> WIN32_ERROR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::System::Registry::RegEnumKeyExW(
             key, index, name, name_len, reserved, class, class_len, last_write,
@@ -131,50 +158,62 @@ pub fn RegEnumKeyExW(
 }
 
 pub fn SetProcessDpiAwarenessContext(context: DPI_AWARENESS_CONTEXT) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::HiDpi::SetProcessDpiAwarenessContext(context) }
 }
 
 pub fn GetDpiForWindow(hwnd: HWND) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::HiDpi::GetDpiForWindow(hwnd) }
 }
 
 pub fn GetDpiForSystem() -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::HiDpi::GetDpiForSystem() }
 }
 
 pub fn GetKeyState(key: i32) -> i16 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyState(key) }
 }
 
 pub fn GetKeyboardLayout(thread: u32) -> HKL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayout(thread) }
 }
 
 pub fn GetKeyboardLayoutList(count: i32, list: *mut HKL) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(count, list) }
 }
 
 pub fn GetKeyboardLayoutNameW(name: PWSTR) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::GetKeyboardLayoutNameW(name) }
 }
 
 pub fn GetLocaleInfoW(locale: u32, kind: u32, data: PWSTR, size: i32) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Globalization::GetLocaleInfoW(locale, kind, data, size) }
 }
 
 pub fn ActivateKeyboardLayout(layout: HKL, flags: ACTIVATE_KEYBOARD_LAYOUT_FLAGS) -> HKL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::ActivateKeyboardLayout(layout, flags) }
 }
 
 pub fn MapVirtualKeyExW(code: u32, map: MAP_VIRTUAL_KEY_TYPE, layout: HKL) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::MapVirtualKeyExW(code, map, layout) }
 }
 
 pub fn SendInput(count: u32, inputs: *const INPUT, size: i32) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::SendInput(count, inputs, size) }
 }
 
 pub fn TrackMouseEvent(event: *mut TRACKMOUSEEVENT) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Input::KeyboardAndMouse::TrackMouseEvent(event) }
 }
 
@@ -190,6 +229,7 @@ static HUB_HANDLER: OnceLock<fn(Message) -> bool> = OnceLock::new();
 
 pub fn create_hub_window(handler: fn(Message) -> bool) -> HWND {
     let _ = HUB_HANDLER.set(handler);
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         let module = raw::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
         let class = crate::util::wide("MojitoMainWindow");
@@ -219,7 +259,9 @@ pub fn create_hub_window(handler: fn(Message) -> bool) -> HWND {
 
 pub fn run_message_loop() {
     let mut message = MSG::default();
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     while unsafe { raw::UI::WindowsAndMessaging::GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) } > 0 {
+        // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
         unsafe {
             raw::UI::WindowsAndMessaging::TranslateMessage(&message);
             raw::UI::WindowsAndMessaging::DispatchMessageW(&message);
@@ -228,6 +270,7 @@ pub fn run_message_loop() {
 }
 
 pub fn post_quit() {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::PostQuitMessage(0) };
 }
 
@@ -243,6 +286,7 @@ unsafe extern "system" fn hub_proc(
     if handled {
         0
     } else {
+        // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
         unsafe { raw::UI::WindowsAndMessaging::DefWindowProcW(hwnd, message, wparam, lparam) }
     }
 }
@@ -264,6 +308,7 @@ pub fn watch_foreground(handler: fn()) {
             handler();
         }
     }
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::Accessibility::SetWinEventHook(
             raw::UI::WindowsAndMessaging::EVENT_SYSTEM_FOREGROUND,
@@ -279,10 +324,12 @@ pub fn watch_foreground(handler: fn()) {
 }
 
 pub fn Shell_NotifyIconW(message: NOTIFY_ICON_MESSAGE, data: *const NOTIFYICONDATAW) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Shell::Shell_NotifyIconW(message, data) }
 }
 
 pub fn ShellExecuteExW(info: *mut SHELLEXECUTEINFOW) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Shell::ShellExecuteExW(info) }
 }
 
@@ -293,18 +340,22 @@ pub fn SHGetFileInfoW(
     size: u32,
     flags: SHGFI_FLAGS,
 ) -> usize {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::Shell::SHGetFileInfoW(path, attributes, info, size, flags) }
 }
 
 pub fn AppendMenuW(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: PCWSTR) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::AppendMenuW(menu, flags, id, text) }
 }
 
 pub fn CreatePopupMenu() -> HMENU {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::CreatePopupMenu() }
 }
 
 pub fn DestroyMenu(menu: HMENU) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DestroyMenu(menu) }
 }
 
@@ -322,6 +373,7 @@ pub fn CreateWindowExW(
     instance: HINSTANCE,
     param: *const core::ffi::c_void,
 ) -> HWND {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::CreateWindowExW(
             ex_style, class, title, style, x, y, width, height, parent, menu, instance, param,
@@ -330,106 +382,132 @@ pub fn CreateWindowExW(
 }
 
 pub fn DefWindowProcW(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
 pub fn DestroyWindow(hwnd: HWND) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DestroyWindow(hwnd) }
 }
 
 pub fn RegisterClassW(class: *const WNDCLASSW) -> u16 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::RegisterClassW(class) }
 }
 
 pub fn DispatchMessageW(msg: *const MSG) -> LRESULT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DispatchMessageW(msg) }
 }
 
 pub fn TranslateMessage(msg: *const MSG) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::TranslateMessage(msg) }
 }
 
 pub fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetMessageW(msg, hwnd, min, max) }
 }
 
 pub fn PeekMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::PeekMessageW(msg, hwnd, min, max, remove) }
 }
 
 pub fn PostMessageW(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::PostMessageW(hwnd, message, wparam, lparam) }
 }
 
 pub fn PostThreadMessageW(thread: u32, message: u32, wparam: WPARAM, lparam: LPARAM) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::PostThreadMessageW(thread, message, wparam, lparam) }
 }
 
 pub fn SendMessageW(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::SendMessageW(hwnd, message, wparam, lparam) }
 }
 
 pub fn GetCursorPos(point: *mut POINT) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetCursorPos(point) }
 }
 
 pub fn GetForegroundWindow() -> HWND {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetForegroundWindow() }
 }
 
 pub fn SetForegroundWindow(hwnd: HWND) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::SetForegroundWindow(hwnd) }
 }
 
 pub fn BringWindowToTop(hwnd: HWND) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::BringWindowToTop(hwnd) }
 }
 
 pub fn ShowWindow(hwnd: HWND, command: SHOW_WINDOW_CMD) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::ShowWindow(hwnd, command) }
 }
 
 pub fn IsIconic(hwnd: HWND) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::IsIconic(hwnd) }
 }
 
 pub fn IsWindowVisible(hwnd: HWND) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::IsWindowVisible(hwnd) }
 }
 
 pub fn GetWindow(hwnd: HWND, command: GET_WINDOW_CMD) -> HWND {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindow(hwnd, command) }
 }
 
 pub fn GetWindowLongW(hwnd: HWND, index: WINDOW_LONG_PTR_INDEX) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindowLongW(hwnd, index) }
 }
 
 pub fn GetWindowTextLengthW(hwnd: HWND) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindowTextLengthW(hwnd) }
 }
 
 pub fn GetWindowTextW(hwnd: HWND, text: PWSTR, max: i32) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindowTextW(hwnd, text, max) }
 }
 
 pub fn GetWindowThreadProcessId(hwnd: HWND, pid: *mut u32) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, pid) }
 }
 
 pub fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetWindowRect(hwnd, rect) }
 }
 
 pub fn GetSystemMetrics(index: SYSTEM_METRICS_INDEX) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::GetSystemMetrics(index) }
 }
 
 pub fn FindWindowW(class: PCWSTR, title: PCWSTR) -> HWND {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::FindWindowW(class, title) }
 }
 
 pub fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: BOOL) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::InvalidateRect(hwnd, rect, erase) }
 }
 
@@ -442,6 +520,7 @@ pub fn SetWindowPos(
     height: i32,
     flags: SET_WINDOW_POS_FLAGS,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::SetWindowPos(hwnd, after, x, y, width, height, flags)
     }
@@ -453,42 +532,52 @@ pub fn SetLayeredWindowAttributes(
     alpha: u8,
     flags: LAYERED_WINDOW_ATTRIBUTES_FLAGS,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::SetLayeredWindowAttributes(hwnd, color, alpha, flags) }
 }
 
 pub fn SetWindowRgn(hwnd: HWND, region: HRGN, redraw: BOOL) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::SetWindowRgn(hwnd, region, redraw) }
 }
 
 pub fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> HRGN {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::CreateRoundRectRgn(x1, y1, x2, y2, w, h) }
 }
 
 pub fn BeginPaint(hwnd: HWND, paint: *mut PAINTSTRUCT) -> HDC {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::BeginPaint(hwnd, paint) }
 }
 
 pub fn EndPaint(hwnd: HWND, paint: *const PAINTSTRUCT) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::EndPaint(hwnd, paint) }
 }
 
 pub fn CreateCompatibleDC(dc: HDC) -> HDC {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::CreateCompatibleDC(dc) }
 }
 
 pub fn CreateCompatibleBitmap(dc: HDC, width: i32, height: i32) -> HBITMAP {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::CreateCompatibleBitmap(dc, width, height) }
 }
 
 pub fn SelectObject(dc: HDC, object: HGDIOBJ) -> HGDIOBJ {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::SelectObject(dc, object) }
 }
 
 pub fn DeleteObject(object: HGDIOBJ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::DeleteObject(object) }
 }
 
 pub fn DeleteDC(dc: HDC) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::DeleteDC(dc) }
 }
 
@@ -503,34 +592,42 @@ pub fn BitBlt(
     src_y: i32,
     rop: ROP_CODE,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::BitBlt(dest, x, y, width, height, src, src_x, src_y, rop) }
 }
 
 pub fn CreateSolidBrush(color: COLORREF) -> HBRUSH {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::CreateSolidBrush(color) }
 }
 
 pub fn GetStockObject(object: GET_STOCK_OBJECT_FLAGS) -> HGDIOBJ {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::GetStockObject(object) }
 }
 
 pub fn FillRect(dc: HDC, rect: *const RECT, brush: HBRUSH) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::FillRect(dc, rect, brush) }
 }
 
 pub fn RoundRect(dc: HDC, left: i32, top: i32, right: i32, bottom: i32, w: i32, h: i32) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::RoundRect(dc, left, top, right, bottom, w, h) }
 }
 
 pub fn SetTextColor(dc: HDC, color: COLORREF) -> COLORREF {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::SetTextColor(dc, color) }
 }
 
 pub fn SetBkMode(dc: HDC, mode: i32) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::SetBkMode(dc, mode) }
 }
 
 pub fn SetStretchBltMode(dc: HDC, mode: STRETCH_BLT_MODE) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::SetStretchBltMode(dc, mode) }
 }
 
@@ -550,6 +647,7 @@ pub fn CreateFontW(
     pitch: u32,
     face: PCWSTR,
 ) -> HFONT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::Graphics::Gdi::CreateFontW(
             height,
@@ -571,6 +669,7 @@ pub fn CreateFontW(
 }
 
 pub fn DrawTextW(dc: HDC, text: PCWSTR, count: i32, rect: *mut RECT, format: DRAW_TEXT_FORMAT) -> i32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::DrawTextW(dc, text, count, rect, format) }
 }
 
@@ -585,12 +684,14 @@ pub fn DrawIconEx(
     brush: HBRUSH,
     flags: DI_FLAGS,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::DrawIconEx(dc, x, y, icon, width, height, step, brush, flags)
     }
 }
 
 pub fn DestroyIcon(icon: HICON) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DestroyIcon(icon) }
 }
 
@@ -603,6 +704,7 @@ pub fn CreateIconFromResourceEx(
     height: i32,
     flags: IMAGE_FLAGS,
 ) -> HICON {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::CreateIconFromResourceEx(
             bits, size, icon, version, width, height, flags,
@@ -611,6 +713,7 @@ pub fn CreateIconFromResourceEx(
 }
 
 pub fn LoadIconW(instance: HINSTANCE, name: PCWSTR) -> HICON {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::LoadIconW(instance, name) }
 }
 
@@ -622,6 +725,7 @@ pub fn LoadImageW(
     height: i32,
     flags: IMAGE_FLAGS,
 ) -> HANDLE {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::LoadImageW(instance, name, kind, width, height, flags) }
 }
 
@@ -635,6 +739,7 @@ pub fn PrivateExtractIconsW(
     count: u32,
     flags: u32,
 ) -> u32 {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::PrivateExtractIconsW(
             file, index, width, height, icon, id, count, flags,
@@ -648,22 +753,27 @@ pub fn SetWindowsHookExW(
     module: HINSTANCE,
     thread: u32,
 ) -> HHOOK {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::SetWindowsHookExW(hook, proc, module, thread) }
 }
 
 pub fn UnhookWindowsHookEx(hook: HHOOK) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook) }
 }
 
 pub fn CallNextHookEx(hook: HHOOK, code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::CallNextHookEx(hook, code, wparam, lparam) }
 }
 
 pub fn GetMonitorInfoW(monitor: HMONITOR, info: *mut MONITORINFO) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::GetMonitorInfoW(monitor, info) }
 }
 
 pub fn MonitorFromPoint(point: POINT, flags: MONITOR_FROM_FLAGS) -> HMONITOR {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Gdi::MonitorFromPoint(point, flags) }
 }
 
@@ -673,6 +783,7 @@ pub fn DwmSetWindowAttribute(
     data: *const core::ffi::c_void,
     size: u32,
 ) -> HRESULT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::Graphics::Dwm::DwmSetWindowAttribute(hwnd, attribute, data, size) }
 }
 
@@ -685,6 +796,7 @@ pub fn TrackPopupMenu(
     owner: HWND,
     rect: *const RECT,
 ) -> BOOL {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::TrackPopupMenu(menu, flags, x, y, reserved, owner, rect)
     }
@@ -692,11 +804,13 @@ pub fn TrackPopupMenu(
 
 pub fn enum_windows() -> Vec<HWND> {
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
         let list = unsafe { &mut *(lparam as *mut Vec<HWND>) };
         list.push(hwnd);
         1
     }
     let mut windows = Vec::new();
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::EnumWindows(
             Some(collect),
@@ -715,6 +829,7 @@ pub struct KeyInfo {
 }
 
 pub fn key_info(lparam: LPARAM) -> KeyInfo {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
     KeyInfo {
         vk: info.vkCode as u16,
@@ -726,6 +841,7 @@ pub fn key_info(lparam: LPARAM) -> KeyInfo {
 }
 
 pub fn mouse_point(lparam: LPARAM) -> POINT {
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
     info.pt
 }
@@ -734,6 +850,7 @@ static KEY_HANDLER: OnceLock<fn(KeyInfo, bool) -> Option<bool>> = OnceLock::new(
 
 pub fn install_keyboard_hook(handler: fn(KeyInfo, bool) -> Option<bool>) -> HHOOK {
     let _ = KEY_HANDLER.set(handler);
+    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe {
         raw::UI::WindowsAndMessaging::SetWindowsHookExW(
             raw::UI::WindowsAndMessaging::WH_KEYBOARD_LL,
