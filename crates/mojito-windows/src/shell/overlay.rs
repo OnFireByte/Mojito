@@ -14,7 +14,8 @@ use std::ptr;
 use mojito_core::PhysicalKey;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
@@ -245,11 +246,28 @@ impl Switcher {
             );
             assert!(!hwnd.is_null(), "could not create the switcher window");
             SetLayeredWindowAttributes(hwnd, 0, 247, LWA_ALPHA);
-            let corner = DWMWCP_ROUND;
+            // The window region is the shape. Tell DWM not to add its own,
+            // smaller-radius frame: otherwise its rounded border shows through
+            // inside the region as a dark, less-rounded outline.
+            let no_round = DWMWCP_DONOTROUND;
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                (&corner as *const i32).cast(),
+                (&no_round as *const i32).cast(),
+                size_of::<i32>() as u32,
+            );
+            let no_border = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                (&no_border as *const u32).cast(),
+                size_of::<u32>() as u32,
+            );
+            let dark = 1i32;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&dark as *const i32).cast(),
                 size_of::<i32>() as u32,
             );
             let scale = dpi_scale(hwnd);
