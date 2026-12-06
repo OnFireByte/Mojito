@@ -89,7 +89,7 @@ pub fn stop() {
     let tid = HOOK_TID.swap(0, Ordering::AcqRel);
     if tid != 0 {
         // SAFETY: the thread id belongs to our message-loop thread.
-        sys! {
+        unsafe {
             PostThreadMessageW(tid, WM_QUIT, 0, 0);
         }
     }
@@ -105,7 +105,7 @@ pub fn post_key(key: PhysicalKey, down: bool) {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: posting a private message to a live thread of this process.
-        sys! {
+        unsafe {
             PostThreadMessageW(tid, WM_HOOK_FEED, key.0 as usize, down as isize);
         }
     }
@@ -115,7 +115,7 @@ pub fn post_cancel() {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: as above.
-        sys! {
+        unsafe {
             PostThreadMessageW(tid, WM_HOOK_CANCEL, 0, 0);
         }
     }
@@ -125,7 +125,7 @@ pub fn post_reset() {
     let tid = HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
         // SAFETY: as above.
-        sys! {
+        unsafe {
             PostThreadMessageW(tid, WM_HOOK_RESET, 0, 0);
         }
     }
@@ -138,19 +138,19 @@ pub fn is_running() -> bool {
 fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
     // SAFETY: the module handle is only used to give the hook procedure an
     // identity; low-level hooks run in this process.
-    let module = sys! { GetModuleHandleW(ptr::null()) };
+    let module = unsafe { GetModuleHandleW(ptr::null()) };
     // SAFETY: a low-level hook is delivered to this thread's message loop and
     // the callback has the documented shape.
-    let hook = sys! { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0) };
+    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0) };
     if hook.is_null() {
-        let error = sys! { windows_sys::Win32::Foundation::GetLastError() };
+        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
         let _ = ready.send(Err(format!(
             "SetWindowsHookExW(WH_KEYBOARD_LL) failed with error {error}"
         )));
         return;
     }
     HOOK_HANDLE.store(hook as usize, Ordering::Release);
-    let tid = sys! { GetCurrentThreadId() };
+    let tid = unsafe { GetCurrentThreadId() };
     HOOK_TID.store(tid, Ordering::Release);
     TAP.with_borrow_mut(|slot| {
         *slot = Some(TapThread {
@@ -165,14 +165,14 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
     // `PostThreadMessageW` from the main thread cannot race the first GetMessage.
     let mut msg = MSG::default();
     // SAFETY: a valid MSG out-pointer and no filters; PM_NOREMOVE keeps it queued.
-    sys! {
+    unsafe {
         PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_NOREMOVE);
     }
     let _ = ready.send(Ok(()));
 
     loop {
         // SAFETY: `msg` is a valid MSG; no window filter.
-        let result = sys! { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
+        let result = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
         if result <= 0 {
             break;
         }
@@ -198,7 +198,7 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
             WM_QUIT => break,
             _ => {
                 // SAFETY: standard message dispatch for unrelated messages.
-                sys! {
+                unsafe {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -207,7 +207,7 @@ fn run(deps: TapDeps, ready: SyncSender<Result<(), String>>) {
     }
 
     // SAFETY: unhooking the handle this thread installed.
-    sys! {
+    unsafe {
         UnhookWindowsHookEx(hook);
     }
     HOOK_TID.store(0, Ordering::Release);
@@ -248,7 +248,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     let decision = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the hook contract guarantees a live KBDLLHOOKSTRUCT when
         // nCode is HC_ACTION.
-        let info = sys! { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         handle(info, wparam as u32)
     }));
     match decision {
@@ -265,7 +265,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 fn call_next(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let hook = HOOK_HANDLE.load(Ordering::Relaxed) as HHOOK;
     // SAFETY: forwarding to the next hook in the chain, per the hook contract.
-    sys! { CallNextHookEx(hook, code, wparam, lparam) }
+    unsafe { CallNextHookEx(hook, code, wparam, lparam) }
 }
 
 /// Some(true) = pass, Some(false) = swallow, None = no engine state.
@@ -372,14 +372,14 @@ fn now() -> Mono {
     let freq = *FREQ.get_or_init(|| {
         let mut value = 0;
         // SAFETY: out-pointer to a local i64.
-        sys! {
+        unsafe {
             QueryPerformanceFrequency(&mut value);
         }
         value.max(1)
     });
     let mut counter = 0;
     // SAFETY: out-pointer to a local i64.
-    sys! {
+    unsafe {
         QueryPerformanceCounter(&mut counter);
     }
     Mono(((counter as u128 * 1_000_000_000u128) / freq as u128) as u64)

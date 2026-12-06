@@ -33,7 +33,7 @@ pub fn is_enabled() -> bool {
     let mut kind = 0u32;
     let mut size = 0u32;
     // SAFETY: a null data pointer asks for the value's size.
-    let result = sys! {
+    let result = unsafe {
         RegQueryValueExW(
             key,
             name.as_ptr(),
@@ -44,7 +44,7 @@ pub fn is_enabled() -> bool {
         )
     };
     // SAFETY: closing the key this function opened.
-    sys! {
+    unsafe {
         RegCloseKey(key);
     }
     result == ERROR_SUCCESS && size > 0
@@ -55,7 +55,7 @@ fn flip() -> Result<(), String> {
     let name = util::wide(VALUE);
     // SAFETY: the key is live, and `name` is NUL-terminated.
     let mut size = 0u32;
-    let enabled = sys! {
+    let enabled = unsafe {
         RegQueryValueExW(
             key,
             name.as_ptr(),
@@ -67,15 +67,15 @@ fn flip() -> Result<(), String> {
     } == ERROR_SUCCESS;
     let result = if enabled {
         // SAFETY: deleting a value from the open key.
-        sys! { RegDeleteValueW(key, name.as_ptr()) }
+        unsafe { RegDeleteValueW(key, name.as_ptr()) }
     } else {
         let exe = std::env::current_exe().map_err(|error| error.to_string())?;
         let command = format!("\"{}\"", exe.display());
         let data: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
         let bytes =
-            sys! { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
+            unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
         // SAFETY: REG_SZ data is a NUL-terminated UTF-16 string of `bytes.len()`.
-        sys! {
+        unsafe {
             RegSetValueExW(
                 key,
                 name.as_ptr(),
@@ -87,7 +87,7 @@ fn flip() -> Result<(), String> {
         }
     };
     // SAFETY: closing the key this function opened.
-    sys! {
+    unsafe {
         RegCloseKey(key);
     }
     if result == ERROR_SUCCESS {
@@ -101,6 +101,6 @@ fn open(access: u32) -> Option<HKEY> {
     let path = util::wide(RUN_KEY);
     let mut key: HKEY = ptr::null_mut();
     // SAFETY: a NUL-terminated subkey and a valid out-pointer.
-    let result = sys! { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, access, &mut key) };
+    let result = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, access, &mut key) };
     (result == ERROR_SUCCESS).then_some(key)
 }

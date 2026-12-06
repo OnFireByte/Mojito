@@ -56,7 +56,7 @@ thread_local! {
 
 pub fn run(store: Arc<ConfigStore>) {
     // SAFETY: called once, before any window is created.
-    sys! {
+    unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let hwnd = create_main_window();
@@ -96,12 +96,12 @@ pub fn run(store: Arc<ConfigStore>) {
     loop {
         // SAFETY: a valid MSG; the hub's hidden window is the only filter-free
         // receiver. Thread messages (from the hook) also arrive here.
-        let result = sys! { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
         if result <= 0 {
             break;
         }
         // SAFETY: standard message translation.
-        sys! {
+        unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -121,7 +121,7 @@ fn shutdown() {
     let hwnd = MAIN_HWND.swap(0, Ordering::AcqRel) as HWND;
     if !hwnd.is_null() {
         // SAFETY: destroying the hidden window this process created.
-        sys! {
+        unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
         }
     }
@@ -129,7 +129,7 @@ fn shutdown() {
 
 fn create_main_window() -> HWND {
     // SAFETY: class registration and window creation before the message loop.
-    sys! {
+    unsafe {
         let module = GetModuleHandleW(std::ptr::null());
         let class = util::wide(MAIN_CLASS);
         let wc = WNDCLASSW {
@@ -233,14 +233,14 @@ unsafe extern "system" fn window_proc(
         }
         WM_DESTROY => {
             // SAFETY: posting the thread's quit message.
-            sys! {
+            unsafe {
                 PostQuitMessage(0);
             }
             0
         }
         _ => {
             // SAFETY: default processing for messages the hub does not own.
-            sys! { DefWindowProcW(hwnd, message, wparam, lparam) }
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
         }
     }
 }
@@ -249,7 +249,7 @@ fn request_quit(_hwnd: HWND) {
     hook::stop();
     tray::remove();
     // SAFETY: asking the hub thread to exit its loop; cleanup runs in `run`.
-    sys! {
+    unsafe {
         PostQuitMessage(0);
     }
 }
@@ -267,7 +267,7 @@ fn wake_main() {
         return;
     }
     // SAFETY: posting the pump message to the hub's window.
-    sys! {
+    unsafe {
         PostMessageW(hwnd, WM_MOJITO_WAKE, 0, 0);
     }
 }

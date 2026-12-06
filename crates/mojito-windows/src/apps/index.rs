@@ -47,7 +47,7 @@ impl AppIndexHandle {
         // SAFETY: an out-of-context system event hook installed on the main
         // thread; the callback runs on this thread's message loop. The handle
         // is process-lifetime and intentionally not unhooked.
-        sys! {
+        unsafe {
             SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_FOREGROUND,
@@ -84,7 +84,7 @@ unsafe extern "system" fn on_foreground(
 
 fn refresh_into(current: &Arc<ArcSwap<AppIndex>>) {
     let windows = windows();
-    let foreground = util::window_pid(sys! { GetForegroundWindow() });
+    let foreground = util::window_pid(unsafe { GetForegroundWindow() });
     let mut order: Vec<AppSlot> = Vec::new();
     let mut index: HashMap<u32, usize> = HashMap::new();
     for window in windows {
@@ -123,9 +123,9 @@ struct WindowRecord {
 unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> i32 {
     // SAFETY: lparam is the Vec pointer supplied by `windows()` and lives for
     // the duration of EnumWindows.
-    let list = sys! { &mut *(lparam as *mut Vec<WindowRecord>) };
+    let list = unsafe { &mut *(lparam as *mut Vec<WindowRecord>) };
     // SAFETY: ordinary window queries against a handle the enumeration owns.
-    sys! {
+    unsafe {
         if !util::is_app_window(hwnd) {
             return 1;
         }
@@ -155,7 +155,7 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> i32 {
 fn windows() -> Vec<WindowRecord> {
     let mut list: Vec<WindowRecord> = Vec::new();
     // SAFETY: the callback is a valid WNDENUMPROC and the Vec outlives the call.
-    sys! {
+    unsafe {
         EnumWindows(
             Some(collect),
             (&mut list as *mut Vec<WindowRecord>) as LPARAM,
@@ -165,13 +165,13 @@ fn windows() -> Vec<WindowRecord> {
 }
 
 fn window_title(hwnd: HWND) -> String {
-    let len = sys! { GetWindowTextLengthW(hwnd) };
+    let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len <= 0 {
         return String::new();
     }
     let mut buffer = vec![0u16; len as usize + 1];
     // SAFETY: buffer length matches the requested count plus the terminator.
-    let written = sys! { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    let written = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
     if written <= 0 {
         return String::new();
     }

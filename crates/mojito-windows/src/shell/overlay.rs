@@ -158,7 +158,7 @@ impl Drop for Fonts {
     fn drop(&mut self) {
         for font in [self.body, self.section, self.mono, self.initial] {
             // SAFETY: each font was created by CreateFontW.
-            sys! {
+            unsafe {
                 DeleteObject(font);
             }
         }
@@ -169,7 +169,7 @@ fn font(scale: f32, points: f32, weight: u32, face: &str) -> HFONT {
     let height = -((points * scale).round() as i32).max(1);
     let face = util::wide(face);
     // SAFETY: a NUL-terminated face name and plain metric arguments.
-    sys! {
+    unsafe {
         CreateFontW(
             height,
             0,
@@ -213,7 +213,7 @@ impl Switcher {
     pub fn create() -> Self {
         // SAFETY: standard window-class registration; the class name buffer
         // only needs to live for the call.
-        sys! {
+        unsafe {
             let module = GetModuleHandleW(ptr::null());
             let class = util::wide(CLASS);
             let wc = WNDCLASSW {
@@ -301,7 +301,7 @@ impl Switcher {
             let height = metrics.height(state.rows.len());
             let (x, y) = placement(metrics.w, height);
             // SAFETY: the handles are live and owned by this thread.
-            sys! {
+            unsafe {
                 let region = CreateRoundRectRgn(
                     0,
                     0,
@@ -332,7 +332,7 @@ impl Switcher {
             let Some(state) = slot.as_mut() else { return };
             uninstall_mouse_hook(state);
             // SAFETY: hiding this thread's window; rows are released below.
-            sys! {
+            unsafe {
                 ShowWindow(state.hwnd, SW_HIDE);
             }
             state.rows.clear();
@@ -353,7 +353,7 @@ impl Switcher {
         self.hide();
         if !self.hwnd.is_null() {
             // SAFETY: destroying the window this object owns.
-            sys! {
+            unsafe {
                 DestroyWindow(self.hwnd);
             }
             self.hwnd = ptr::null_mut();
@@ -397,7 +397,7 @@ unsafe extern "system" fn window_proc(
                     state.hover = None;
                     state.mouse_tracking = false;
                     // SAFETY: invalidating this window.
-                    sys! {
+                    unsafe {
                         InvalidateRect(hwnd, ptr::null(), 1);
                     }
                 }
@@ -410,7 +410,7 @@ unsafe extern "system" fn window_proc(
         }
         _ => {
             // SAFETY: default handling for every message not custom-drawn.
-            sys! { DefWindowProcW(hwnd, message, wparam, lparam) }
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
         }
     }
 }
@@ -426,7 +426,7 @@ fn update_hover(hwnd: HWND, lparam: LPARAM) {
         let track = !state.mouse_tracking;
         state.mouse_tracking = true;
         // SAFETY: tracking this window's mouse-leave notification.
-        sys! {
+        unsafe {
             if track {
                 let mut event = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -481,7 +481,7 @@ fn paint(state: &OverlayState) {
     let height = m.height(state.rows.len());
     let mut paint = PAINTSTRUCT::default();
     // SAFETY: BeginPaint/EndPaint bracket every GDI call on this HDC.
-    sys! {
+    unsafe {
         let hdc = BeginPaint(state.hwnd, &mut paint);
         let memory = CreateCompatibleDC(hdc);
         // Smooth downscale for the 64 px icon source; without halftone the
@@ -579,7 +579,7 @@ fn draw_row(hdc: HDC, state: &OverlayState, index: usize, row: &Row) {
     match row.icon {
         Some(icon) if !icon.is_null() => {
             // SAFETY: the cached HICON is live for this process lifetime.
-            sys! {
+            unsafe {
                 DrawIconEx(
                     hdc,
                     icon_left,
@@ -664,7 +664,7 @@ fn text(hdc: HDC, value: &str, font: HFONT, color: COLORREF, mut rect: RECT, for
     let wide = util::wide(value);
     // SAFETY: font and HDC are live for the duration of the paint, and the
     // text buffer is NUL-terminated.
-    sys! {
+    unsafe {
         let old = SelectObject(hdc, font);
         SetTextColor(hdc, color);
         SetBkMode(hdc, TRANSPARENT as i32);
@@ -681,7 +681,7 @@ fn text(hdc: HDC, value: &str, font: HFONT, color: COLORREF, mut rect: RECT, for
 
 fn round_rect(hdc: HDC, rect: RECT, color: COLORREF, radius: i32) {
     // SAFETY: brushes/pens are created and restored within the call.
-    sys! {
+    unsafe {
         let brush = CreateSolidBrush(color);
         let pen = GetStockObject(NULL_PEN);
         let old_brush = SelectObject(hdc, brush);
@@ -703,9 +703,9 @@ fn round_rect(hdc: HDC, rect: RECT, color: COLORREF, radius: i32) {
 
 fn dpi_scale(hwnd: HWND) -> f32 {
     let dpi = {
-        let value = sys! { GetDpiForWindow(hwnd) };
+        let value = unsafe { GetDpiForWindow(hwnd) };
         if value == 0 {
-            let system = sys! { GetDpiForSystem() };
+            let system = unsafe { GetDpiForSystem() };
             if system == 0 { 96 } else { system }
         } else {
             value
@@ -716,7 +716,7 @@ fn dpi_scale(hwnd: HWND) -> f32 {
 
 fn placement(width: i32, height: i32) -> (i32, i32) {
     // SAFETY: ordinary cursor/monitor queries with local out-structures.
-    sys! {
+    unsafe {
         let mut point = POINT::default();
         GetCursorPos(&mut point);
         let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
@@ -740,7 +740,7 @@ fn install_mouse_hook(state: &mut OverlayState) {
     }
     // SAFETY: a low-level mouse hook on this thread; the module handle is the
     // one the window class was registered with.
-    let hook = sys! {
+    let hook = unsafe {
         SetWindowsHookExW(
             WH_MOUSE_LL,
             Some(mouse_proc),
@@ -756,7 +756,7 @@ fn uninstall_mouse_hook(state: &mut OverlayState) {
         return;
     }
     // SAFETY: the hook was installed by this function on this thread.
-    sys! {
+    unsafe {
         UnhookWindowsHookEx(state.mouse_hook);
     }
     state.mouse_hook = ptr::null_mut();
@@ -765,12 +765,12 @@ fn uninstall_mouse_hook(state: &mut OverlayState) {
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && wparam as u32 == WM_LBUTTONDOWN {
         // SAFETY: low-level mouse hooks deliver MSLLHOOKSTRUCT on HC_ACTION.
-        let info = sys! { &*(lparam as *const MSLLHOOKSTRUCT) };
+        let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
         let hwnd = OVERLAY.with_borrow(|slot| slot.as_ref().map(|state| state.hwnd));
         if let Some(hwnd) = hwnd {
             let mut rect = RECT::default();
             // SAFETY: reading this window's screen rectangle.
-            sys! {
+            unsafe {
                 GetWindowRect(hwnd, &mut rect);
             }
             let inside = info.pt.x >= rect.left
@@ -786,5 +786,5 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     let hook = OVERLAY.with_borrow(|slot| slot.as_ref().map(|state| state.mouse_hook));
     let handle = hook.unwrap_or(ptr::null_mut());
     // SAFETY: forwarding to the next mouse hook.
-    sys! { CallNextHookEx(handle, code, wparam, lparam) }
+    unsafe { CallNextHookEx(handle, code, wparam, lparam) }
 }

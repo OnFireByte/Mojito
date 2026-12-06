@@ -22,7 +22,7 @@ pub fn from_wide(text: &[u16]) -> String {
 pub fn window_pid(hwnd: HWND) -> u32 {
     let mut pid = 0;
     // SAFETY: out-pointer to a local u32.
-    sys! {
+    unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, &mut pid);
     }
     pid
@@ -35,7 +35,7 @@ pub fn is_app_window(hwnd: HWND) -> bool {
         return false;
     }
     // SAFETY: ordinary window queries.
-    sys! { IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() }
+    unsafe { IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() }
 }
 
 /// The full executable path of a process. Requires only
@@ -44,7 +44,7 @@ pub fn is_app_window(hwnd: HWND) -> bool {
 pub fn process_path(pid: u32) -> Option<String> {
     // SAFETY: OpenProcess returns INVALID_HANDLE_VALUE or null on failure, and
     // the handle is closed exactly once.
-    sys! {
+    unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
             return None;

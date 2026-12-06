@@ -66,7 +66,7 @@ fn fallback(key: PhysicalKey) -> Option<char> {
 fn current_hkl() -> HKL {
     // SAFETY: ordinary window/thread queries; null foreground means "use the
     // calling thread's layout".
-    sys! {
+    unsafe {
         let foreground = GetForegroundWindow();
         let thread = if foreground.is_null() {
             0
@@ -93,7 +93,7 @@ fn layout_char(key: PhysicalKey, hkl: HKL) -> Option<char> {
     let win = keymap::win_key(key)?;
     let vk = if win.scan_inject {
         // SAFETY: pure translation table lookup for a live layout handle.
-        let derived = sys! { MapVirtualKeyExW(win.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) };
+        let derived = unsafe { MapVirtualKeyExW(win.scan as u32, MAPVK_VSC_TO_VK_EX, hkl) };
         if derived == 0 {
             return None;
         }
@@ -103,7 +103,7 @@ fn layout_char(key: PhysicalKey, hkl: HKL) -> Option<char> {
     };
     // SAFETY: as above; VK_TO_CHAR returns the unshifted character in the low
     // word and sets bit 31 for dead keys.
-    let value = sys! { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
+    let value = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) };
     if value == 0 || value & 0x8000_0000 != 0 {
         return None;
     }
@@ -125,7 +125,7 @@ pub fn installed() -> Vec<LayoutInfo> {
     // ask an HKL for its KLID string. Restore the original immediately.
     // SAFETY: every handle comes from the system list, and the original layout
     // is restored before returning.
-    sys! {
+    unsafe {
         let previous = GetKeyboardLayout(0);
         for hkl in handles {
             ActivateKeyboardLayout(hkl, 0);
@@ -166,7 +166,7 @@ pub fn installed() -> Vec<LayoutInfo> {
 fn layout_list() -> Vec<HKL> {
     // SAFETY: a null list asks for the count; the second call fills a buffer of
     // exactly that size.
-    sys! {
+    unsafe {
         let count = GetKeyboardLayoutList(0, ptr::null_mut());
         if count <= 0 {
             return Vec::new();

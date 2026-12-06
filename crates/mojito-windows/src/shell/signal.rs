@@ -13,7 +13,7 @@ use crate::util;
 pub fn hub_window() -> HWND {
     let class = util::wide(MAIN_CLASS);
     // SAFETY: a NUL-terminated class name; no title filter.
-    sys! { FindWindowW(class.as_ptr(), ptr::null()) }
+    unsafe { FindWindowW(class.as_ptr(), ptr::null()) }
 }
 
 pub fn reload() {
@@ -22,7 +22,7 @@ pub fn reload() {
         return;
     }
     // SAFETY: posting a private message to a live window of this user's app.
-    sys! {
+    unsafe {
         PostMessageW(hwnd, WM_MOJITO_RELOAD, 0, 0);
     }
 }
@@ -33,7 +33,7 @@ pub fn set_capture(enabled: bool) {
         return;
     }
     // SAFETY: as above; wparam carries the boolean.
-    sys! {
+    unsafe {
         PostMessageW(hwnd, WM_MOJITO_CAPTURE, usize::from(enabled), 0);
     }
 }
@@ -46,7 +46,7 @@ pub fn activate_existing() -> bool {
         return false;
     }
     // SAFETY: as above.
-    sys! {
+    unsafe {
         PostMessageW(hwnd, crate::shell::messages::WM_MOJITO_SETTINGS, 0, 0);
     }
     true

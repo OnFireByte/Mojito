@@ -66,7 +66,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
     let subkey = crate::util::wide("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths");
     let mut key: HKEY = ptr::null_mut();
     // SAFETY: the subkey is NUL-terminated and `key` is a valid out-pointer.
-    let opened = sys! { RegOpenKeyExW(root, subkey.as_ptr(), 0, KEY_READ | view, &mut key) };
+    let opened = unsafe { RegOpenKeyExW(root, subkey.as_ptr(), 0, KEY_READ | view, &mut key) };
     if opened != ERROR_SUCCESS {
         return;
     }
@@ -76,7 +76,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
         let mut name_len = name.len() as u32;
         // SAFETY: name is a live buffer of `name_len` UTF-16 units; optional
         // class/time out-pointers are legitimately null.
-        let result = sys! {
+        let result = unsafe {
             RegEnumKeyExW(
                 key,
                 index,
@@ -94,7 +94,7 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
         index += 1;
         let mut child: HKEY = ptr::null_mut();
         // SAFETY: `name` is now NUL-terminated by the API.
-        if sys! { RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) } == ERROR_SUCCESS {
+        if unsafe { RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) } == ERROR_SUCCESS {
             if let Some(value) = default_string(child)
                 && let Some(path) = clean_exe_path(&value)
             {
@@ -110,13 +110,13 @@ fn walk_app_paths(root: HKEY, view: u32, apps: &mut Vec<CatalogApp>) {
                 });
             }
             // SAFETY: closing a handle this function opened.
-            sys! {
+            unsafe {
                 RegCloseKey(child);
             }
         }
     }
     // SAFETY: closing the key this function opened.
-    sys! {
+    unsafe {
         RegCloseKey(key);
     }
 }
@@ -126,7 +126,7 @@ fn default_string(key: HKEY) -> Option<String> {
     let mut kind = 0u32;
     let mut size = 0u32;
     // SAFETY: a null data pointer asks for the required size.
-    let first = sys! {
+    let first = unsafe {
         RegQueryValueExW(
             key,
             empty.as_ptr(),
@@ -141,7 +141,7 @@ fn default_string(key: HKEY) -> Option<String> {
     }
     let mut buffer = vec![0u8; size as usize];
     // SAFETY: buffer has exactly the size the API just requested.
-    let second = sys! {
+    let second = unsafe {
         RegQueryValueExW(
             key,
             empty.as_ptr(),
@@ -155,7 +155,7 @@ fn default_string(key: HKEY) -> Option<String> {
         return None;
     }
     let units =
-        sys! { std::slice::from_raw_parts(buffer.as_ptr() as *const u16, buffer.len() / 2) };
+        unsafe { std::slice::from_raw_parts(buffer.as_ptr() as *const u16, buffer.len() / 2) };
     Some(crate::util::from_wide(units))
 }
 
@@ -182,7 +182,7 @@ fn clean_exe_path(value: &str) -> Option<String> {
 fn expand(value: &str) -> String {
     let source = crate::util::wide(value);
     // SAFETY: a valid NUL-terminated source and a local sized buffer.
-    sys! {
+    unsafe {
         let mut buffer = vec![0u16; 1024];
         let needed =
             ExpandEnvironmentStringsW(source.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32);

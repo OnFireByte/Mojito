@@ -46,7 +46,7 @@ pub fn set_local(enabled: bool) {
 /// injected press: the hook ignores injected input, so the system handles it.
 fn clear_caps_if_on() {
     // SAFETY: read-only toggle-state query.
-    let on = sys! { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
+    let on = unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
     if !on {
         return;
     }
@@ -64,7 +64,7 @@ fn clear_caps_if_on() {
     };
     let events = [event(true), event(false)];
     // SAFETY: two initialized keyboard INPUT structures.
-    sys! {
+    unsafe {
         SendInput(2, events.as_ptr(), size_of::<INPUT>() as i32);
     }
 }

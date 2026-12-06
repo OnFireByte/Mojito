@@ -22,7 +22,7 @@ fn hkl_id(hkl: windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL) -> isize {
 fn layouts() -> Vec<windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL> {
     // SAFETY: a null list asks for the count; the second call fills a buffer
     // of exactly that size.
-    sys! {
+    unsafe {
         let count = GetKeyboardLayoutList(0, ptr::null_mut());
         if count <= 0 {
             return Vec::new();
@@ -37,7 +37,7 @@ fn layouts() -> Vec<windows_sys::Win32::UI::Input::KeyboardAndMouse::HKL> {
 fn current_layout(foreground: windows_sys::Win32::Foundation::HWND) -> isize {
     // SAFETY: both calls only read window/thread state; a null pid out-pointer
     // is accepted.
-    sys! {
+    unsafe {
         let thread = GetWindowThreadProcessId(foreground, ptr::null_mut());
         hkl_id(GetKeyboardLayout(thread))
     }
@@ -48,7 +48,7 @@ static HISTORY: Mutex<Option<(isize, isize)>> = Mutex::new(None);
 pub fn toggle() -> Result<(), String> {
     // SAFETY: window/thread queries and a window message post; no pointers
     // outlive the call.
-    sys! {
+    unsafe {
         let foreground = GetForegroundWindow();
         let current = if foreground.is_null() {
             hkl_id(GetKeyboardLayout(0))
@@ -92,7 +92,7 @@ fn next_after(
 
 pub fn current_id() -> Option<isize> {
     // SAFETY: as above; the foreground may be null when the session is locked.
-    let foreground = sys! { GetForegroundWindow() };
+    let foreground = unsafe { GetForegroundWindow() };
     if foreground.is_null() {
         return None;
     }

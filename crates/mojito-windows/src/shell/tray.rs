@@ -61,11 +61,11 @@ pub fn install(hwnd: HWND) -> Result<(), String> {
     };
     write_tip(&mut data, "Mojito");
     // SAFETY: a fully initialized NOTIFYICONDATAW on the main thread.
-    let ok = sys! { Shell_NotifyIconW(NIM_ADD, &data) };
+    let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
     if ok == 0 {
         if owns_icon && !icon.is_null() {
             // SAFETY: the icon was created by CreateIconFromResourceEx.
-            sys! {
+            unsafe {
                 DestroyIcon(icon);
             }
         }
@@ -91,7 +91,7 @@ pub fn remove() {
             ..Default::default()
         };
         // SAFETY: removing the icon this process added.
-        sys! {
+        unsafe {
             Shell_NotifyIconW(NIM_DELETE, &data);
             if state.owns_icon {
                 DestroyIcon(state.icon);
@@ -119,7 +119,7 @@ pub fn set_attention(flag: bool) {
             },
         );
         // SAFETY: modifying an icon this process added.
-        sys! {
+        unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &data);
         }
     });
@@ -131,7 +131,7 @@ pub fn show_menu(hwnd: isize) {
     let hwnd = hwnd as HWND;
     // SAFETY: popup menus are ordinary user resources; every handle is
     // destroyed before returning.
-    sys! {
+    unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return;
@@ -176,7 +176,7 @@ fn menu_string(menu: HMENU, id: usize, text: &str, checked: bool) {
     let wide = util::wide(text);
     let flags = MF_STRING | if checked { MF_CHECKED } else { 0 };
     // SAFETY: the caller holds a live menu; the text is NUL-terminated.
-    sys! {
+    unsafe {
         AppendMenuW(menu, flags, id, wide.as_ptr());
     }
 }
@@ -190,7 +190,7 @@ fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
     // Windows accepts PNG-compressed icon resource bits on Vista and later;
     // fall back to the stock application icon if this build cannot decode it.
     // SAFETY: the PNG bytes are a static, live slice.
-    let icon = sys! {
+    let icon = unsafe {
         CreateIconFromResourceEx(
             STATUS_PNG_32.as_ptr(),
             STATUS_PNG_32.len() as u32,
@@ -205,6 +205,6 @@ fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
         return (icon, true);
     }
     // SAFETY: a stock icon handle is shared and must not be destroyed.
-    let icon = sys! { LoadIconW(ptr::null_mut(), IDI_APPLICATION) };
+    let icon = unsafe { LoadIconW(ptr::null_mut(), IDI_APPLICATION) };
     (icon, false)
 }

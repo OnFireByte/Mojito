@@ -106,27 +106,27 @@ fn best_window(pid: u32) -> Option<HWND> {
     candidates
         .iter()
         .copied()
-        .find(|hwnd| sys! { IsIconic(*hwnd) } == 0)
+        .find(|hwnd| unsafe { IsIconic(*hwnd) } == 0)
         .or_else(|| candidates.first().copied())
 }
 
 fn activate(hwnd: HWND, note: &mut dyn FnMut(SwitchNote)) {
-    if sys! { IsIconic(hwnd) } != 0 {
-        sys! {
+    if unsafe { IsIconic(hwnd) } != 0 {
+        unsafe {
             ShowWindow(hwnd, SW_RESTORE);
         }
         note(SwitchNote::Step("restore".into()));
     }
-    if sys! { GetForegroundWindow() } == hwnd {
-        sys! {
+    if unsafe { GetForegroundWindow() } == hwnd {
+        unsafe {
             BringWindowToTop(hwnd);
         }
         return;
     }
 
-    let our_thread = sys! { GetCurrentThreadId() };
+    let our_thread = unsafe { GetCurrentThreadId() };
     let target_thread = window_thread(hwnd);
-    let foreground = sys! { GetForegroundWindow() };
+    let foreground = unsafe { GetForegroundWindow() };
     let foreground_thread = window_thread(foreground);
     let attach_our = our_thread != 0 && target_thread != 0 && our_thread != target_thread;
     let attach_fg = foreground_thread != 0
@@ -135,7 +135,7 @@ fn activate(hwnd: HWND, note: &mut dyn FnMut(SwitchNote)) {
         && foreground_thread != our_thread;
     // SAFETY: thread input attachment is a documented foreground hand-off
     // workaround; every attach is balanced by a detach below.
-    sys! {
+    unsafe {
         if attach_our {
             AttachThreadInput(our_thread, target_thread, 1);
         }
@@ -160,7 +160,7 @@ fn window_thread(hwnd: HWND) -> u32 {
         return 0;
     }
     // SAFETY: read-only thread id query.
-    sys! {
+    unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, ptr::null_mut())
     }
 }
@@ -178,11 +178,11 @@ fn launch(path: &str, note: &mut dyn FnMut(SwitchNote)) -> Option<HWND> {
     };
     // SAFETY: fully initialized shell-execute block; the returned process
     // handle is closed below.
-    let ok = sys! { ShellExecuteExW(&mut info) };
+    let ok = unsafe { ShellExecuteExW(&mut info) };
     if ok == 0 || info.hProcess.is_null() {
         return None;
     }
-    let pid = sys! { GetProcessId(info.hProcess) };
+    let pid = unsafe { GetProcessId(info.hProcess) };
     let deadline = Instant::now() + Duration::from_millis(2000);
     let mut found = None;
     while Instant::now() < deadline {
@@ -192,7 +192,7 @@ fn launch(path: &str, note: &mut dyn FnMut(SwitchNote)) -> Option<HWND> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    sys! {
+    unsafe {
         CloseHandle(info.hProcess);
     }
     if found.is_none() {
@@ -209,7 +209,7 @@ fn for_each_app_window(callback: &mut dyn FnMut(HWND)) {
     }
     unsafe extern "system" fn step(hwnd: HWND, lparam: LPARAM) -> i32 {
         // SAFETY: lparam is the State pointer supplied below.
-        let state = sys! { &mut *(lparam as *mut State<'_>) };
+        let state = unsafe { &mut *(lparam as *mut State<'_>) };
         if util::is_app_window(hwnd) {
             (state.callback)(hwnd);
         }
@@ -217,7 +217,7 @@ fn for_each_app_window(callback: &mut dyn FnMut(HWND)) {
     }
     let mut state = State { callback };
     // SAFETY: valid callback and state lifetime.
-    sys! {
+    unsafe {
         EnumWindows(Some(step), (&mut state as *mut State<'_>) as LPARAM);
     }
 }

@@ -39,7 +39,7 @@ impl Drop for IconCache {
         for icon in self.icons.values().flatten() {
             // SAFETY: every cached HICON was returned by one of the extraction
             // APIs and is destroyed exactly once here.
-            sys! {
+            unsafe {
                 DestroyIcon(*icon);
             }
         }
@@ -51,7 +51,7 @@ fn load_icon(path: &str) -> Option<HICON> {
     let mut icon: HICON = ptr::null_mut();
     // SAFETY: a NUL-terminated file name and a valid out-pointer; one icon is
     // requested at a size large enough for the overlay's DPI-scaled tile.
-    let extracted = sys! {
+    let extracted = unsafe {
         PrivateExtractIconsW(
             wide.as_ptr(),
             0,
@@ -69,7 +69,7 @@ fn load_icon(path: &str) -> Option<HICON> {
 
     let mut info = SHFILEINFOW::default();
     // SAFETY: `wide` is NUL-terminated and `info` is a sized out-structure.
-    let result = sys! {
+    let result = unsafe {
         SHGetFileInfoW(
             wide.as_ptr(),
             0,

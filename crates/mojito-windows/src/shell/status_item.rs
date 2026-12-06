@@ -29,7 +29,7 @@ pub fn set_window_icon(hwnd: isize) {
     let hwnd = hwnd as HWND;
     // SAFETY: `hwnd` comes from the live window; the icon resource id is the
     // one winresource assigns to the executable's first icon.
-    sys! {
+    unsafe {
         let module = GetModuleHandleW(ptr::null());
         let resource = ptr::without_provenance::<u16>(1);
         let big = LoadImageW(
@@ -66,16 +66,16 @@ pub fn activate_self() {
     }
     unsafe extern "system" fn find(hwnd: HWND, lparam: LPARAM) -> i32 {
         // SAFETY: lparam is the State pointer supplied below.
-        let state = sys! { &mut *(lparam as *mut State) };
+        let state = unsafe { &mut *(lparam as *mut State) };
         if !state.hwnd.is_null() {
             return 1;
         }
         let mut pid = 0;
         // SAFETY: out-pointer to a local pid.
-        sys! {
+        unsafe {
             GetWindowThreadProcessId(hwnd, &mut pid);
         }
-        if pid == state.pid && sys! { IsWindowVisible(hwnd) } != 0 {
+        if pid == state.pid && unsafe { IsWindowVisible(hwnd) } != 0 {
             state.hwnd = hwnd;
         }
         1
@@ -85,14 +85,14 @@ pub fn activate_self() {
         hwnd: std::ptr::null_mut(),
     };
     // SAFETY: valid callback and state lifetime.
-    sys! {
+    unsafe {
         EnumWindows(Some(find), (&mut state as *mut State) as LPARAM);
     }
     if state.hwnd.is_null() {
         return;
     }
     // SAFETY: activating one of this process's own windows.
-    sys! {
+    unsafe {
         ShowWindow(state.hwnd, SW_SHOW);
         SetForegroundWindow(state.hwnd);
     }
