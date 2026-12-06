@@ -1,0 +1,196 @@
+//! Notification-area icon and menu. Created once on the main thread and
+//! removed on quit; the menu is rebuilt each time it opens so the login
+//! checkmark is current.
+use crate::win32::*;
+
+use std::cell::RefCell;
+use std::ptr;
+
+
+
+
+
+
+pub const CALLBACK_MESSAGE: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 11;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuCommand {
+    Settings,
+    Login,
+    RestoreCaps,
+    Quit,
+}
+
+const ID_SETTINGS: usize = 1;
+const ID_LOGIN: usize = 2;
+const ID_RESTORE: usize = 3;
+const ID_QUIT: usize = 4;
+
+struct TrayState {
+    hwnd: HWND,
+    icon: HICON,
+    owns_icon: bool,
+}
+
+thread_local! {
+    static TRAY: RefCell<Option<TrayState>> = const { RefCell::new(None) };
+}
+
+const STATUS_PNG_32: &[u8] = include_bytes!("../../../../app/assets/mojito-status-32.png");
+
+pub fn install(hwnd: HWND) -> Result<(), String> {
+    if TRAY.with_borrow(|slot| slot.is_some()) {
+        return Err("tray icon is already installed".into());
+    }
+    let (icon, owns_icon) = tray_icon();
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+        uCallbackMessage: CALLBACK_MESSAGE,
+        hIcon: icon,
+        ..Default::default()
+    };
+    write_tip(&mut data, "Mojito");
+    // SAFETY: a fully initialized NOTIFYICONDATAW on the main thread.
+    let ok = { Shell_NotifyIconW(NIM_ADD, &data) };
+    if ok == 0 {
+        if owns_icon && !icon.is_null() {
+            // SAFETY: the icon was created by CreateIconFromResourceEx.
+            {
+                DestroyIcon(icon);
+            }
+        }
+        return Err("Shell_NotifyIconW(NIM_ADD) failed".into());
+    }
+    TRAY.with_borrow_mut(|slot| {
+        *slot = Some(TrayState {
+            hwnd,
+            icon,
+            owns_icon,
+        })
+    });
+    Ok(())
+}
+
+pub fn remove() {
+    TRAY.with_borrow_mut(|slot| {
+        let Some(state) = slot.take() else { return };
+        let data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: state.hwnd,
+            uID: 1,
+            ..Default::default()
+        };
+        // SAFETY: removing the icon this process added.
+        {
+            Shell_NotifyIconW(NIM_DELETE, &data);
+            if state.owns_icon {
+                DestroyIcon(state.icon);
+            }
+        }
+    });
+}
+
+pub fn set_attention(flag: bool) {
+    TRAY.with_borrow(|slot| {
+        let Some(state) = slot.as_ref() else { return };
+        let mut data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: state.hwnd,
+            uID: 1,
+            uFlags: NIF_TIP,
+            ..Default::default()
+        };
+        write_tip(
+            &mut data,
+            if flag {
+                "Mojito — needs attention"
+            } else {
+                "Mojito"
+            },
+        );
+        // SAFETY: modifying an icon this process added.
+        {
+            Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
+    });
+}
+
+/// Open the tray menu at the cursor.
+///
+pub fn show_menu(hwnd: isize) {
+    let hwnd = hwnd as HWND;
+    // SAFETY: popup menus are ordinary user resources; every handle is
+    // destroyed before returning.
+    {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        menu_string(menu, ID_SETTINGS, "Settings…", false);
+        let login = crate::shell::login::is_enabled();
+        menu_string(menu, ID_LOGIN, "Start at Login", login);
+        menu_string(menu, ID_RESTORE, "Restore Caps Lock", false);
+        AppendMenuW(menu, MF_SEPARATOR, 0, "");
+        menu_string(menu, ID_QUIT, "Quit Mojito", false);
+
+        let mut point = POINT::default();
+        GetCursorPos(&mut point);
+        SetForegroundWindow(hwnd);
+        TrackPopupMenu(
+            menu,
+            TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
+            point.x,
+            point.y,
+            hwnd,
+        );
+        DestroyMenu(menu);
+        // Documented workaround so the menu dismisses when a click lands
+        // outside it.
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+    }
+}
+
+pub fn command(id: usize) -> Option<MenuCommand> {
+    match id {
+        ID_SETTINGS => Some(MenuCommand::Settings),
+        ID_LOGIN => Some(MenuCommand::Login),
+        ID_RESTORE => Some(MenuCommand::RestoreCaps),
+        ID_QUIT => Some(MenuCommand::Quit),
+        _ => None,
+    }
+}
+
+fn menu_string(menu: HMENU, id: usize, text: &str, checked: bool) {
+    let flags = MF_STRING | if checked { MF_CHECKED } else { 0 };
+    AppendMenuW(menu, flags, id, text);
+}
+
+fn write_tip(data: &mut NOTIFYICONDATAW, tip: &str) {
+    let units: Vec<u16> = tip.encode_utf16().take(data.szTip.len() - 1).collect();
+    data.szTip[..units.len()].copy_from_slice(&units);
+}
+
+fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
+    // Windows accepts PNG-compressed icon resource bits on Vista and later;
+    // fall back to the stock application icon if this build cannot decode it.
+    // SAFETY: the PNG bytes are a static, live slice.
+    let icon = {
+        CreateIconFromResourceEx(
+            STATUS_PNG_32,
+            1,
+            0x0003_0000,
+            32,
+            32,
+            0,
+        )
+    };
+    if !icon.is_null() {
+        return (icon, true);
+    }
+    // SAFETY: a stock icon handle is shared and must not be destroyed.
+    let icon = { LoadIconW(ptr::null_mut(), 32512) };
+    (icon, false)
+}

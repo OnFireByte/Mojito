@@ -1,4 +1,7 @@
+#[cfg(target_os = "macos")]
 pub use mojito_macos::apps::catalog::{CatalogApp, scan};
+#[cfg(target_os = "windows")]
+pub use mojito_windows::apps::catalog::{CatalogApp, scan};
 
 pub fn search<'a>(apps: &'a [CatalogApp], query: &str) -> Vec<&'a CatalogApp> {
     let query = query.trim().to_lowercase();
