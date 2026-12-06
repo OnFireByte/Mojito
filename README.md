@@ -41,7 +41,7 @@ cargo build --release          # build the binary for the current OS
 scripts/build-app.sh           # macOS: assemble target/app/Mojito.app (ad-hoc signed)
 ```
 
-On Windows the release binary is `target\release\mojito.exe`; run it directly or add it to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` through the tray menu's **Start at Login** item. Settings live in `%APPDATA%\Mojito\settings.json`.
+On Windows the release binary is `target\release\mojito.exe`; run it directly. Settings live in `%APPDATA%\Mojito\settings.json`.
 
 `scripts/build-app.sh` bundles the release binary into `Mojito.app` before first launch so the Accessibility grant attaches to the bundle identity (`com.mojito.app`) and survives rebuilds. If a codesigning identity named `Mojito Dev` exists in your keychain, it is used instead of ad-hoc signing — a stable identity keeps the grant valid across rebuilds.
 
@@ -56,15 +56,15 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 
 - The main process is plain Win32: a hidden message window, a notification-area icon, and one borderless GDI switcher window that exists hidden. No UI framework is initialized while idle, so the footprint stays small; the settings window is rune in a child process and returns its GPU memory on close.
 - Caps Lock is consumed by a `WH_KEYBOARD_LL` hook, so there is no registry remap, no reboot, and quitting the app restores normal Caps Lock behavior. The hook also owns Alt+Tab while the switcher trigger allows it.
-- Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Installed layouts are selectable in Settings → Behavior → Key hints.
+- Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Choose between **Follow current layout** and **Colemak-DH** in Settings → Behavior → Key hints.
 - App icons are extracted at 64 px and painted with halftone downscaling, so they stay sharp on high-DPI displays.
 - `crates/mojito/build.rs` embeds `app/mojito.ico` and Windows version metadata into the executable. Regenerate the icon from the source art with `scripts/make-ico.ps1`.
 - Live-list order is `EnumWindows` z-order grouped by process; switching resolves the process by executable path, restores minimized windows, and uses the `AttachThreadInput` foreground workaround when needed.
-- The settings catalog is the union of running apps and executables registered under `App Paths`; the executable path is the app's identity.
+- The settings catalog lists currently running apps; the executable path is the app's identity.
 
 ## Project layout
 
-- `crates/mojito` — the app binary: settings UI, platform dispatch, login item
+- `crates/mojito` — the app binary: settings UI, platform dispatch
 - `crates/mojito-core` — the key engine: config, tables, tap/meta state machine (pure, tested)
 - `crates/mojito-macos` — macOS integration: event taps, HID filtering, key synthesis, input sources, status item
 - `crates/mojito-windows` — Windows integration: low-level keyboard hook, `SendInput`, app index/switching, native switcher, tray icon
