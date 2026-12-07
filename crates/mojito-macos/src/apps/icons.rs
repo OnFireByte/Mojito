@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use objc2::rc::autoreleasepool;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSImage, NSRunningApplication, NSWorkspace};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -35,20 +35,54 @@ impl IconCache {
 /// quit apps. Call on the main thread (AppKit).
 fn app_icon(bundle: &str, size: usize) -> Option<CFRetained<CGImage>> {
     autoreleasepool(|_| {
-        let bundle = NSString::from_str(bundle);
-        let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle);
-        let running = apps.to_vec().into_iter().find(|app| !app.isTerminated());
-        let image = match running {
-            Some(app) => app.icon()?,
-            None => {
-                let url = NSWorkspace::sharedWorkspace()
-                    .URLForApplicationWithBundleIdentifier(&bundle)?;
-                let path = url.path()?;
-                NSWorkspace::sharedWorkspace().iconForFile(&path)
-            }
-        };
+        let image = app_image(bundle)?;
         render(&image, size)
     })
+}
+
+pub fn rgba(bundle: &str, size: usize) -> Option<Vec<u8>> {
+    autoreleasepool(|_| {
+        let image = app_image(bundle)?;
+        let side = size as f64;
+        let mut proposed = CGRect::new(CGPoint::ZERO, CGSize::new(side, side));
+        let source =
+            unsafe { image.CGImageForProposedRect_context_hints(&mut proposed, None, None) }?;
+        let space = CGColorSpace::new_device_rgb()?;
+        let mut pixels = vec![0u8; size * size * 4];
+        let context = unsafe {
+            CGBitmapContextCreate(
+                pixels.as_mut_ptr().cast(),
+                size,
+                size,
+                8,
+                size * 4,
+                Some(&space),
+                CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        }?;
+        CGContext::draw_image(
+            Some(&context),
+            CGRect::new(CGPoint::ZERO, CGSize::new(side, side)),
+            Some(&source),
+        );
+        drop(context);
+        Some(pixels)
+    })
+}
+
+fn app_image(bundle: &str) -> Option<Retained<NSImage>> {
+    let bundle = NSString::from_str(bundle);
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle);
+    let running = apps.to_vec().into_iter().find(|app| !app.isTerminated());
+    match running {
+        Some(app) => app.icon(),
+        None => {
+            let url =
+                NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&bundle)?;
+            let path = url.path()?;
+            Some(NSWorkspace::sharedWorkspace().iconForFile(&path))
+        }
+    }
 }
 
 fn render(image: &NSImage, size: usize) -> Option<CFRetained<CGImage>> {

@@ -1,5 +1,5 @@
-//! Windows wiring. The settings window is rune in a child process (its GPU
-//! memory returns to the system when it closes); the hub itself is native
+//! Windows wiring. The settings window is mojito-settings in a child process
+//! (its memory returns to the system when it closes); the hub itself is native
 //! Win32 and never initializes a graphics framework.
 
 use std::sync::Arc;
@@ -9,8 +9,6 @@ use mojito_core::ConfigStore;
 use mojito_windows::apps::switch;
 use mojito_windows::keyboard::synth;
 use mojito_windows::shell::{app, diagnostics, signal};
-
-use crate::ui_settings;
 
 pub fn run() {
     let mut args = std::env::args().skip(1);
@@ -42,7 +40,7 @@ fn run_verb(verb: &str, mut args: impl Iterator<Item = String>) {
             // Give the injected input time to reach the foreground queue.
             std::thread::sleep(Duration::from_millis(60));
         }
-        "settings" => ui_settings::run_child(),
+        "settings" => mojito_settings::run(crate::settings_path()),
         "windows" => diagnostics::windows(),
         "sources" => diagnostics::sources(),
         "taps" => diagnostics::taps(),

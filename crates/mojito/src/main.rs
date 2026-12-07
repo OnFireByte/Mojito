@@ -7,12 +7,6 @@
     windows_subsystem = "windows"
 )]
 
-mod app_spec;
-mod catalog;
-mod keysym;
-mod platform;
-mod ui_settings;
-
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "windows")]

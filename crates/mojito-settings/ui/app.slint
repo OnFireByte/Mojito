@@ -1,0 +1,695 @@
+import "fonts/InterVariable.ttf";
+import { Theme, Icons } from "theme.slint";
+import { Button, ButtonKind, IconButton, Kbd, Badge, Tone, Card, Divider, SectionLabel, SettingRow, Segmented, Stepper, Select, Viewport, Alert, AppIcon, Glyph } from "components.slint";
+
+export enum Pane { apps, behavior, system }
+export enum CatalogPhase { loading, ready }
+
+export struct PinnedRow {
+    name: string,
+    initial: string,
+    icon: image,
+    detail: string,
+    glyph: string,
+    capturing: bool,
+}
+
+export struct CatalogRow {
+    name: string,
+    initial: string,
+    icon: image,
+    detail: string,
+    pinned: bool,
+}
+
+export global Settings {
+    in-out property <Pane> pane: Pane.apps;
+    in property <[PinnedRow]> pinned;
+    in property <bool> catalog-open;
+    in property <CatalogPhase> catalog-phase;
+    in property <int> catalog-total;
+    in property <[CatalogRow]> catalog;
+    in-out property <string> query;
+    in-out property <int> highlighted;
+    in property <[string]> triggers;
+    in property <int> trigger;
+    in property <int> tap-ms;
+    in property <[string]> layouts;
+    in property <int> layout;
+    in property <bool> permission-ready: true;
+    in property <bool> remap-installed;
+    in property <string> status;
+    in property <Tone> status-tone;
+    in property <length> titlebar-inset;
+    in property <string> version;
+}
+
+export global Actions {
+    callback capture(int);
+    callback remove(int);
+    callback open-catalog();
+    callback close-catalog();
+    callback query-edited();
+    callback add(int);
+    callback choose-trigger(int);
+    callback step-tap(bool);
+    callback choose-layout(int);
+    callback request-permission();
+    callback reset-permission();
+    callback toggle-remap();
+    callback drag-window();
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <Pane> pane;
+    property <bool> active: Settings.pane == pane;
+    height: 32px;
+    border-radius: Theme.radius-md;
+    background: active ? Theme.accent : area.has-hover ? Theme.hover : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: active;
+    accessible-action-default => { Settings.pane = root.pane; }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                Settings.pane = root.pane;
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Glyph { source: root.icon; size: 16px; tint: active ? Theme.foreground : Theme.muted-foreground; }
+        }
+        Text {
+            text: root.text;
+            color: active ? Theme.foreground : Theme.muted-foreground;
+            font-size: Theme.text-base;
+            font-weight: active ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Sidebar inherits Rectangle {
+    background: Theme.sidebar;
+    VerticalLayout {
+        padding: 12px;
+        padding-top: Settings.titlebar-inset + 16px;
+        spacing: 2px;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-bottom: 18px;
+            spacing: 10px;
+            Image { source: Icons.app; width: 28px; height: 28px; }
+            VerticalLayout {
+                alignment: center;
+                Text { text: "Mojito"; color: Theme.foreground; font-size: Theme.text-base; font-weight: 600; }
+                Text { text: "Settings"; color: Theme.muted-foreground; font-size: Theme.text-sm; }
+            }
+        }
+        NavItem { text: "Apps"; icon: Icons.apps; pane: Pane.apps; }
+        NavItem { text: "Behavior"; icon: Icons.behavior; pane: Pane.behavior; }
+        NavItem { text: "System"; icon: Icons.system; pane: Pane.system; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            padding-left: 12px;
+            Text {
+                text: "Version " + Settings.version;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+            }
+        }
+    }
+}
+
+component PinnedItem inherits Rectangle {
+    in property <PinnedRow> item;
+    in property <int> index;
+    height: 56px;
+    background: item.capturing ? Theme.accent : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: item.name;
+    accessible-description: item.capturing ? "Press a key" : "Set trigger key";
+    accessible-action-default => { Actions.capture(root.index); }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.capture(root.index); }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            AppIcon { icon: item.icon; initial: item.initial; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text { text: item.name; color: Theme.foreground; font-size: Theme.text-base; font-weight: 500; overflow: elide; }
+            Text { text: item.detail; color: Theme.muted-foreground; font-size: Theme.text-sm; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            if item.capturing: Rectangle {
+                height: 26px;
+                width: listening.preferred-width + 20px;
+                border-radius: Theme.radius-sm;
+                border-width: 1px;
+                border-color: Theme.ring;
+                background: Theme.raised;
+                listening := HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 7px;
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: Theme.destructive;
+                            opacity: 0.6 + 0.4 * Math.sin(animation-tick() / 300ms * 1rad);
+                        }
+                    }
+                    Text { text: "Press a key…"; color: Theme.foreground; font-size: Theme.text-sm; font-weight: 500; vertical-alignment: center; }
+                }
+            }
+            if !item.capturing: Kbd { text: item.glyph; }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.close;
+                label: "Remove " + item.name;
+                clicked => { Actions.remove(root.index); }
+            }
+        }
+    }
+}
+
+component EmptyApps inherits VerticalLayout {
+    padding: 32px;
+    spacing: 6px;
+    alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        padding-bottom: 8px;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.muted;
+            Glyph { source: Icons.apps; size: 18px; tint: Theme.muted-foreground; }
+        }
+    }
+    Text { text: "No apps pinned yet"; color: Theme.foreground; font-size: Theme.text-base; font-weight: 600; horizontal-alignment: center; }
+    Text { text: "Add one, then press its trigger key."; color: Theme.muted-foreground; font-size: Theme.text-sm; horizontal-alignment: center; }
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 10px;
+        Button { text: "Add app"; icon: Icons.plus; has-icon: true; compact: true; clicked => { Actions.open-catalog(); } }
+    }
+}
+
+component AppsPane inherits VerticalLayout {
+    spacing: 12px;
+    Card {
+        if Settings.pinned.length == 0: EmptyApps { }
+        for row[i] in Settings.pinned: VerticalLayout {
+            if i > 0: Divider { }
+            PinnedItem { item: row; index: i; }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 2px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Glyph { source: Icons.keyboard; size: 14px; tint: Theme.muted-foreground; }
+        }
+        Text {
+            text: "Trigger keys are physical positions: they hold under any layout or input language.";
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+component BehaviorPane inherits VerticalLayout {
+    spacing: 12px;
+    Card {
+        SettingRow {
+            title: "Open the switcher with";
+            description: "Hold ⌘ and tap Caps Lock, or hold Caps Lock and press E. Tab flips between pinned and open apps.";
+            Segmented {
+                options: Settings.triggers;
+                selected: Settings.trigger;
+                select(i) => { Actions.choose-trigger(i); }
+            }
+        }
+        Divider { }
+        SettingRow {
+            title: "Tap threshold";
+            description: "How long a hold may last and still count as Esc";
+            Stepper {
+                label: "Tap threshold";
+                value: Settings.tap-ms + " ms";
+                step(up) => { Actions.step-tap(up); }
+            }
+        }
+        Divider { }
+        SettingRow {
+            title: "Key hint layout";
+            description: "Which installed layout spells the switcher's trigger hints";
+            Select {
+                label: "Key hint layout";
+                options: Settings.layouts;
+                selected: Settings.layout;
+                select(i) => { Actions.choose-layout(i); }
+            }
+        }
+    }
+}
+
+component SystemPane inherits VerticalLayout {
+    spacing: 12px;
+    if !Settings.permission-ready: Alert {
+        title: "Accessibility is off";
+        text: "Mojito can't watch the keyboard until Accessibility is granted. The switcher stays off.";
+    }
+    SectionLabel { text: "Permissions"; }
+    Card {
+        SettingRow {
+            title: "Accessibility";
+            description: "Watch Caps Lock and move windows between apps";
+            Badge {
+                text: Settings.permission-ready ? "Ready" : "Needs grant";
+                tone: Settings.permission-ready ? Tone.success : Tone.warning;
+            }
+            if !Settings.permission-ready: Button {
+                text: "Open System Settings";
+                compact: true;
+                clicked => { Actions.request-permission(); }
+            }
+        }
+        if !Settings.permission-ready: Divider { }
+        if !Settings.permission-ready: SettingRow {
+            title: "Still stuck after granting?";
+            description: "Reset the saved permission and prompt again";
+            Button {
+                text: "Reset and re-prompt";
+                compact: true;
+                clicked => { Actions.reset-permission(); }
+            }
+        }
+    }
+    Rectangle { height: 4px; }
+    SectionLabel { text: "Caps Lock remap"; }
+    Card {
+        SettingRow {
+            title: "Caps Lock → F18";
+            description: "Lets the engine own Caps Lock without touching apps";
+            Badge {
+                text: Settings.remap-installed ? "Installed" : "Not installed";
+                tone: Settings.remap-installed ? Tone.success : Tone.neutral;
+            }
+            Button {
+                text: Settings.remap-installed ? "Restore Caps Lock" : "Install remap";
+                compact: true;
+                clicked => { Actions.toggle-remap(); }
+            }
+        }
+    }
+}
+
+component CatalogItem inherits Rectangle {
+    in property <CatalogRow> item;
+    in property <int> index;
+    property <bool> active: Settings.highlighted == index;
+    height: 40px;
+    border-radius: Theme.radius-md;
+    background: active ? Theme.accent : transparent;
+    accessible-role: list-item;
+    accessible-label: item.name;
+    accessible-item-selected: active;
+    accessible-action-default => { Actions.add(root.index); }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        moved => { Settings.highlighted = root.index; }
+        clicked => { Actions.add(root.index); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            AppIcon { icon: item.icon; initial: item.initial; size: 24px; }
+        }
+        Text {
+            text: item.name;
+            color: item.pinned ? Theme.muted-foreground : Theme.foreground;
+            font-size: Theme.text-base;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: item.detail;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            width: 64px;
+            alignment: end;
+            spacing: 4px;
+            if item.pinned: VerticalLayout {
+                alignment: center;
+                Glyph { source: Icons.check; size: 13px; tint: Theme.muted-foreground; }
+            }
+            if item.pinned: Text { text: "Pinned"; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+            if !item.pinned && active: Text { text: "Add ↵"; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+        }
+    }
+}
+
+component Hint inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> text;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 20px;
+            width: max(20px, key-label.preferred-width + 10px);
+            border-radius: 4px;
+            background: Theme.muted;
+            border-width: 1px;
+            border-color: Theme.border;
+            key-label := Text {
+                text: root.key;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Text { text: root.text; color: Theme.muted-foreground; font-size: Theme.text-sm; vertical-alignment: center; }
+}
+
+component CatalogDialog inherits Rectangle {
+    property <length> item-height: 40px;
+    property <length> list-padding: 6px;
+    property <length> search-height: 52px;
+    property <length> hints-height: 40px;
+    property <length> chrome-height: root.search-height + 1px + 1px + root.hints-height;
+    property <length> rows-height: Settings.catalog.length * root.item-height + 2 * root.list-padding;
+    property <length> list-height: Settings.catalog.length > 0 ? root.rows-height : 120px;
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { Actions.close-catalog(); }
+    }
+    panel := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Settings.titlebar-inset + 48px;
+        width: 520px;
+        height: min(root.height - self.y - 40px, 420px, root.chrome-height + root.list-height);
+        background: Theme.raised;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 32px;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: "Add an app";
+        TouchArea { }
+        keys := FocusScope {
+            width: 100%;
+            height: 100%;
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape {
+                    Actions.close-catalog();
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    Settings.highlighted = min(Settings.highlighted + 1, Settings.catalog.length - 1);
+                    root.reveal();
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    Settings.highlighted = max(Settings.highlighted - 1, 0);
+                    root.reveal();
+                    return accept;
+                }
+                if event.text == Key.Return {
+                    Actions.add(Settings.highlighted);
+                    return accept;
+                }
+                reject
+            }
+            VerticalLayout {
+                height: 100%;
+                HorizontalLayout {
+                    height: root.search-height;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Glyph { source: Icons.search; size: 16px; tint: Theme.muted-foreground; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        placeholder := Text {
+                            x: 0;
+                            width: 100%;
+                            text: "Search by name or bundle ID";
+                            color: Theme.muted-foreground;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            visible: Settings.query == "";
+                        }
+                        search := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            text <=> Settings.query;
+                            color: Theme.foreground;
+                            selection-background-color: Theme.ring.transparentize(0.5);
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accessible-label: "Search apps";
+                            edited => {
+                                Settings.highlighted = 0;
+                                Actions.query-edited();
+                            }
+                            init => { self.focus(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton { icon: Icons.close; label: "Close"; clicked => { Actions.close-catalog(); } }
+                    }
+                }
+                Divider { }
+                list := Rectangle {
+                    height: panel.height - root.chrome-height;
+                    if Settings.catalog-phase == CatalogPhase.loading: Text {
+                        text: "Scanning installed apps…";
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-base;
+                    }
+                    if Settings.catalog-phase == CatalogPhase.ready && Settings.catalog-total == 0: Text {
+                        text: "No apps found";
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-base;
+                    }
+                    if Settings.catalog-phase == CatalogPhase.ready && Settings.catalog-total > 0 && Settings.catalog.length == 0: Text {
+                        text: "No apps match “" + Settings.query + "”";
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-base;
+                    }
+                    flick := Flickable {
+                        visible: Settings.catalog.length > 0;
+                        content-height: root.rows-height;
+                        VerticalLayout {
+                            padding: root.list-padding;
+                            for row[i] in Settings.catalog: CatalogItem { item: row; index: i; height: root.item-height; }
+                        }
+                    }
+                }
+                Divider { }
+                HorizontalLayout {
+                    height: root.hints-height;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 16px;
+                    Hint { key: "↑↓"; text: "Navigate"; }
+                    Hint { key: "↵"; text: "Add"; }
+                    Hint { key: "esc"; text: "Close"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: Settings.catalog-phase == CatalogPhase.ready ? Settings.catalog.length + (Settings.catalog.length == 1 ? " app" : " apps") : "";
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-sm;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    function reveal() {
+        let top = Settings.highlighted * root.item-height;
+        let bottom = top + root.item-height + 2 * root.list-padding;
+        if top < -flick.content-y {
+            flick.content-y = -top;
+        } else if bottom > -flick.content-y + flick.height {
+            flick.content-y = flick.height - bottom;
+        }
+    }
+}
+
+component Header inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> description;
+    padding-left: 32px;
+    padding-right: 32px;
+    padding-top: Settings.titlebar-inset + 20px;
+    padding-bottom: 20px;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text { text: root.title; color: Theme.foreground; font-size: Theme.text-title; font-weight: 600; }
+        Text { text: root.description; color: Theme.muted-foreground; font-size: Theme.text-base; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component Footer inherits Rectangle {
+    property <bool> idle: Settings.status == "";
+    height: 44px;
+    background: Theme.background;
+    Divider { y: 0; width: 100%; }
+    HorizontalLayout {
+        padding-left: 32px;
+        padding-right: 24px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                source: root.idle ? Icons.success : Settings.status-tone == Tone.error ? Icons.error : Settings.status-tone == Tone.success ? Icons.success : Icons.keyboard;
+                size: 14px;
+                tint: root.idle ? Theme.muted-foreground : Settings.status-tone == Tone.error ? Theme.destructive : Settings.status-tone == Tone.success ? Theme.success : Theme.muted-foreground;
+            }
+        }
+        Text {
+            text: root.idle ? "Changes save automatically" : Settings.status;
+            color: !root.idle && Settings.status-tone == Tone.error ? Theme.destructive : Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Mojito Settings";
+    icon: Icons.app;
+    preferred-width: 780px;
+    preferred-height: 560px;
+    min-width: 780px;
+    min-height: 560px;
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    background: Theme.background;
+    init => { Viewport.height = self.height; }
+    changed height => { Viewport.height = self.height; }
+
+    HorizontalLayout {
+        Sidebar { width: 212px; }
+        Rectangle { width: 1px; background: Theme.border; }
+        VerticalLayout {
+            if Settings.pane == Pane.apps: Header {
+                title: "Apps";
+                description: "Pinned apps open from the switcher with their trigger key.";
+                Button {
+                    text: "Add app";
+                    icon: Icons.plus;
+                    has-icon: true;
+                    kind: ButtonKind.primary;
+                    clicked => { Actions.open-catalog(); }
+                }
+            }
+            if Settings.pane == Pane.behavior: Header {
+                title: "Behavior";
+                description: "How the switcher opens and how a Caps Lock tap counts.";
+            }
+            if Settings.pane == Pane.system: Header {
+                title: "System";
+                description: "The permission and remap Mojito needs to own Caps Lock.";
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding-left: 32px;
+                    padding-right: 32px;
+                    padding-bottom: 24px;
+                    if Settings.pane == Pane.apps: AppsPane { }
+                    if Settings.pane == Pane.behavior: BehaviorPane { }
+                    if Settings.pane == Pane.system: SystemPane { }
+                }
+            }
+            Footer { }
+        }
+    }
+
+    if Settings.titlebar-inset > 0: TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: Settings.titlebar-inset;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                Actions.drag-window();
+            }
+        }
+    }
+
+    if Settings.catalog-open: CatalogDialog {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+    }
+}

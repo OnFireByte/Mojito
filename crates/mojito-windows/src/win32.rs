@@ -571,11 +571,6 @@ pub fn PostThreadMessageW(thread: u32, message: u32, wparam: WPARAM, lparam: LPA
     unsafe { raw::UI::WindowsAndMessaging::PostThreadMessageW(thread, message, wparam, lparam) }
 }
 
-pub fn SendMessageW(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::SendMessageW(hwnd, message, wparam, lparam) }
-}
-
 pub fn GetCursorPos(point: &mut POINT) -> BOOL {
     // SAFETY: `point` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetCursorPos(point) }
@@ -641,11 +636,6 @@ pub fn GetWindowThreadProcessId(hwnd: HWND, pid: &mut u32) -> u32 {
 pub fn GetWindowRect(hwnd: HWND, rect: &mut RECT) -> BOOL {
     // SAFETY: `rect` is a live reference.
     unsafe { raw::UI::WindowsAndMessaging::GetWindowRect(hwnd, rect) }
-}
-
-pub fn GetSystemMetrics(index: SYSTEM_METRICS_INDEX) -> i32 {
-    // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
-    unsafe { raw::UI::WindowsAndMessaging::GetSystemMetrics(index) }
 }
 
 pub fn FindWindowW(class: &str, title: Option<&str>) -> HWND {
@@ -848,6 +838,52 @@ pub fn DrawIconEx(
     }
 }
 
+pub fn icon_pixels(icon: HICON, size: i32) -> Option<Vec<u8>> {
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB as _;
+    let dc = CreateCompatibleDC(std::ptr::null_mut());
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `info` describes a top-down 32-bit DIB and `bits` is a live out-local.
+    let bitmap = unsafe {
+        raw::Graphics::Gdi::CreateDIBSection(
+            dc,
+            &info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if bitmap.is_null() || bits.is_null() {
+        DeleteDC(dc);
+        return None;
+    }
+    let previous = SelectObject(dc, bitmap as _);
+    let drawn = DrawIconEx(dc, 0, 0, icon, size, size, 0, std::ptr::null_mut(), DI_NORMAL);
+    let len = (size * size * 4) as usize;
+    // SAFETY: the DIB section owns `len` bytes at `bits` until DeleteObject below.
+    let mut pixels = unsafe { std::slice::from_raw_parts(bits as *const u8, len) }.to_vec();
+    SelectObject(dc, previous);
+    DeleteObject(bitmap as _);
+    DeleteDC(dc);
+    if drawn == 0 {
+        return None;
+    }
+    let has_alpha = pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        if !has_alpha {
+            pixel[3] = 255;
+        }
+    }
+    Some(pixels)
+}
+
 pub fn DestroyIcon(icon: HICON) -> BOOL {
     // SAFETY: thin Win32 pass-through with live handles/owned buffers (see module contract).
     unsafe { raw::UI::WindowsAndMessaging::DestroyIcon(icon) }
@@ -881,27 +917,6 @@ pub fn LoadIconW(instance: HINSTANCE, name: u16) -> HICON {
         raw::UI::WindowsAndMessaging::LoadIconW(
             instance,
             std::ptr::without_provenance(name as usize),
-        )
-    }
-}
-
-pub fn LoadImageW(
-    instance: HINSTANCE,
-    name: u16,
-    kind: GDI_IMAGE_TYPE,
-    width: i32,
-    height: i32,
-    flags: IMAGE_FLAGS,
-) -> HANDLE {
-    // SAFETY: the resource name is the integer id, not a pointer to memory.
-    unsafe {
-        raw::UI::WindowsAndMessaging::LoadImageW(
-            instance,
-            std::ptr::without_provenance(name as usize),
-            kind,
-            width,
-            height,
-            flags,
         )
     }
 }

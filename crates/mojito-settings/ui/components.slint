@@ -1,0 +1,467 @@
+import { Theme, Icons } from "theme.slint";
+
+export enum ButtonKind { primary, outline, ghost }
+export enum Tone { neutral, success, warning, error }
+
+export component Glyph inherits Image {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.foreground;
+    width: size;
+    height: size;
+    colorize: tint;
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <ButtonKind> kind: ButtonKind.outline;
+    in property <bool> compact;
+    callback clicked();
+
+    property <color> fg: kind == ButtonKind.primary ? Theme.primary-foreground : Theme.foreground;
+
+    height: compact ? 28px : 32px;
+    min-width: layout.min-width;
+    border-radius: Theme.radius-md;
+    border-width: kind == ButtonKind.outline ? 1px : 0px;
+    border-color: Theme.input;
+    background: kind == ButtonKind.primary
+        ? (touch.pressed ? Theme.primary-hover.darker(0.1) : touch.has-hover ? Theme.primary-hover : Theme.primary)
+        : kind == ButtonKind.ghost
+            ? (touch.pressed ? Theme.accent.darker(0.05) : touch.has-hover ? Theme.accent : transparent)
+            : (touch.pressed ? Theme.accent.darker(0.05) : touch.has-hover ? Theme.accent : Theme.raised);
+    drop-shadow-color: kind == ButtonKind.outline ? Theme.shadow.transparentize(0.6) : transparent;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    animate background { duration: 120ms; }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    layout := HorizontalLayout {
+        padding-left: compact ? 10px : 12px;
+        padding-right: compact ? 10px : 12px;
+        spacing: 6px;
+        alignment: center;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Glyph { source: root.icon; size: 14px; tint: root.fg; }
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-base;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.radius-sm;
+    background: touch.has-hover ? Theme.accent : transparent;
+    animate background { duration: 120ms; }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Glyph {
+        source: root.icon;
+        size: 15px;
+        tint: touch.has-hover ? Theme.foreground : Theme.muted-foreground;
+    }
+}
+
+export component Kbd inherits Rectangle {
+    in property <string> text;
+    min-width: 28px;
+    height: 26px;
+    border-radius: Theme.radius-sm;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.input;
+    drop-shadow-color: Theme.input;
+    drop-shadow-offset-y: 1px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text == "" ? "No trigger key" : "Trigger key " + root.text;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text == "" ? "—" : root.text;
+            color: root.text == "" ? Theme.muted-foreground : Theme.foreground;
+            font-size: Theme.text-base;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <Tone> tone: Tone.neutral;
+    property <color> dot: tone == Tone.success ? Theme.success : tone == Tone.warning ? Theme.warning : tone == Tone.error ? Theme.destructive : Theme.muted-foreground;
+    height: 24px;
+    min-width: layout.min-width;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.raised;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    layout := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 10px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: root.dot; }
+        }
+        Text {
+            text: root.text;
+            color: Theme.foreground;
+            font-size: Theme.text-sm;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-color: Theme.shadow.transparentize(0.5);
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 3px;
+    clip: true;
+    VerticalLayout {
+        @children
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+export component SectionLabel inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.text-base;
+    font-weight: 600;
+}
+
+export component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> description;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    spacing: 24px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        horizontal-stretch: 1;
+        min-width: 160px;
+        Text {
+            text: root.title;
+            color: Theme.foreground;
+            font-size: Theme.text-base;
+            font-weight: 500;
+        }
+        Text {
+            text: root.description;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            @children
+        }
+    }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    callback select(int);
+    height: 32px;
+    min-width: layout.min-width;
+    border-radius: Theme.radius-md;
+    background: Theme.muted;
+    accessible-role: tab-list;
+    layout := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for option[i] in root.options: Rectangle {
+            property <bool> active: i == root.selected;
+            min-width: label.preferred-width + 20px;
+            border-radius: Theme.radius-sm;
+            background: active ? Theme.raised : transparent;
+            border-width: 1px;
+            border-color: active ? Theme.input : transparent;
+            drop-shadow-color: active ? Theme.shadow : transparent;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-blur: 2px;
+            animate background { duration: 120ms; }
+            accessible-role: tab;
+            accessible-label: option;
+            accessible-item-selected: active;
+            accessible-action-default => { root.select(i); }
+            area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.select(i); }
+            }
+            label := Text {
+                text: option;
+                color: active || area.has-hover ? Theme.foreground : Theme.muted-foreground;
+                font-size: Theme.text-sm;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component Stepper inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    callback step(bool);
+    height: 32px;
+    width: 148px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.input;
+    background: Theme.raised;
+    clip: true;
+    HorizontalLayout {
+        padding: 1px;
+        less := Rectangle {
+            width: 34px;
+            background: less-area.has-hover ? Theme.accent : transparent;
+            accessible-role: button;
+            accessible-label: "Decrease " + root.label;
+            accessible-action-default => { root.step(false); }
+            less-area := TouchArea { mouse-cursor: pointer; clicked => { root.step(false); } }
+            Glyph { source: Icons.minus; size: 14px; tint: Theme.muted-foreground; }
+        }
+        Rectangle { width: 1px; background: Theme.input; }
+        Text {
+            text: root.value;
+            color: Theme.foreground;
+            font-size: Theme.text-base;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.label + " " + root.value;
+        }
+        Rectangle { width: 1px; background: Theme.input; }
+        more := Rectangle {
+            width: 34px;
+            background: more-area.has-hover ? Theme.accent : transparent;
+            accessible-role: button;
+            accessible-label: "Increase " + root.label;
+            accessible-action-default => { root.step(true); }
+            more-area := TouchArea { mouse-cursor: pointer; clicked => { root.step(true); } }
+            Glyph { source: Icons.plus; size: 14px; tint: Theme.muted-foreground; }
+        }
+    }
+}
+
+export global Viewport {
+    in-out property <length> height;
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <string> label;
+    callback select(int);
+
+    property <length> row-height: 30px;
+    property <length> list-height: min(options.length * row-height + 8px, 260px);
+    property <bool> opens-above: root.absolute-position.y + root.height + 4px + root.list-height > Viewport.height - 8px;
+
+    width: 240px;
+    height: 32px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.input;
+    background: area.has-hover ? Theme.hover : Theme.raised;
+    drop-shadow-color: Theme.shadow.transparentize(0.6);
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.options[root.selected];
+    accessible-action-default => { popup.show(); }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            text: root.options[root.selected];
+            color: Theme.foreground;
+            font-size: Theme.text-base;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Glyph { source: Icons.chevron-down; size: 14px; tint: Theme.muted-foreground; }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.opens-above ? -root.list-height - 4px : root.height + 4px;
+        width: root.width;
+        height: root.list-height;
+        Rectangle {
+            background: Theme.raised;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-blur: 12px;
+            clip: true;
+            Flickable {
+                content-height: root.options.length * root.row-height + 8px;
+                VerticalLayout {
+                    padding: 4px;
+                    for option[i] in root.options: Rectangle {
+                        height: root.row-height;
+                        border-radius: Theme.radius-sm;
+                        background: item.has-hover ? Theme.accent : transparent;
+                        accessible-role: list-item;
+                        accessible-label: option;
+                        accessible-item-selected: i == root.selected;
+                        accessible-action-default => { root.select(i); popup.close(); }
+                        item := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select(i); popup.close(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text {
+                                text: option;
+                                color: Theme.foreground;
+                                font-size: Theme.text-base;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Glyph {
+                                    source: Icons.check;
+                                    size: 14px;
+                                    visible: i == root.selected;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Alert inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    background: Theme.warning-surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.warning-border;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Glyph { source: Icons.warning; size: 16px; tint: Theme.warning; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.warning-foreground;
+                font-size: Theme.text-base;
+                font-weight: 600;
+            }
+            Text {
+                text: root.text;
+                color: Theme.warning-foreground;
+                font-size: Theme.text-sm;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component AppIcon inherits Rectangle {
+    in property <image> icon;
+    in property <string> initial;
+    in property <length> size: 32px;
+    property <bool> has-icon: root.icon.width > 0;
+    width: size;
+    height: size;
+    border-radius: has-icon ? 0 : size * 0.25;
+    background: has-icon ? transparent : Theme.muted;
+    border-width: has-icon ? 0 : 1px;
+    border-color: Theme.border;
+    if root.has-icon: Image {
+        source: root.icon;
+        width: root.size;
+        height: root.size;
+        image-rendering: smooth;
+    }
+    if !root.has-icon: Text {
+        text: root.initial;
+        color: Theme.foreground;
+        font-size: root.size * 0.42;
+        font-weight: 600;
+    }
+}

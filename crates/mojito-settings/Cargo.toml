@@ -1,0 +1,20 @@
+[package]
+name = "mojito-settings"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mojito-core = { path = "../mojito-core" }
+slint.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mojito-macos = { path = "../mojito-macos" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+mojito-windows = { path = "../mojito-windows" }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[dev-dependencies]
+i-slint-backend-testing = "1.19.1"
