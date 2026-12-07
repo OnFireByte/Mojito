@@ -54,7 +54,7 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 
 ## Windows notes
 
-- The main process is plain Win32: a hidden message window, a notification-area icon, and one borderless GDI switcher window that exists hidden. No UI framework is initialized while idle, so the footprint stays small; the settings window is rune in a child process and returns its GPU memory on close.
+- The main process is plain Win32: a hidden message window, a notification-area icon, and one borderless GDI switcher window that exists hidden. No UI framework is initialized while idle, so the footprint stays small; the settings window runs in a child process and returns its memory on close.
 - Caps Lock is consumed by a `WH_KEYBOARD_LL` hook, so there is no registry remap, no reboot, and quitting the app restores normal Caps Lock behavior. The hook also owns Alt+Tab while the switcher trigger allows it.
 - Key hints follow the active Windows layout, or the built-in **Colemak-DH** table when the layout is implemented by firmware or a remapper. Installed layouts are selectable in Settings → Behavior → Key hints.
 - App icons are extracted at 64 px and painted with halftone downscaling, so they stay sharp on high-DPI displays.
@@ -64,14 +64,18 @@ scripts/check.ps1              # Windows: the same for mojito-windows
 
 ## Project layout
 
-- `crates/mojito` — the app binary: settings UI, platform dispatch, login item
+- `crates/mojito` — the app binary: platform dispatch, login item
+- `crates/mojito-settings` — the settings window: a [Slint](https://slint.dev) UI drawn by Slint's CPU renderer, with all platform calls behind one `Host` trait
 - `crates/mojito-core` — the key engine: config, tables, tap/meta state machine (pure, tested)
 - `crates/mojito-macos` — macOS integration: event taps, HID filtering, key synthesis, input sources, status item
 - `crates/mojito-windows` — Windows integration: low-level keyboard hook, `SendInput`, app index/switching, native switcher, tray icon
-- `vendor/rune` — vendored copy of [Rune](https://github.com/anomalyco/rune), the settings UI framework (see `vendor/rune/README-mojito.md` for what was changed)
 
 ## License
 
 Mojito is MIT-licensed — see [LICENSE](LICENSE).
 
-The vendored Rune framework in `vendor/rune` is MIT-licensed by its author (see `vendor/rune/LICENSE`). Bundled fonts (Inter, IBM Plex Mono) ship with their own licenses in `vendor/rune/themes/opencode/assets/fonts/`.
+The settings window is built with Slint under the [Slint Royalty-free License 2.0](https://slint.dev/terms-and-conditions#royalty-free), which asks for this attribution:
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
+
+The Inter font (SIL Open Font License) and the Lucide icons (ISC) bundled in `crates/mojito-settings/ui` ship with their licenses next to them.

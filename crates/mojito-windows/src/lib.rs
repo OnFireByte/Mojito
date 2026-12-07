@@ -5,7 +5,7 @@
 //! The main process deliberately uses plain Win32 rather than a UI framework:
 //! the idle footprint is the requirement, and WinUI 3 would bring a runtime,
 //! a dispatcher, and tens of megabytes in exchange for a single 380 px card.
-//! The settings window is rune, as on macOS, and lives in its own process.
+//! The settings window is mojito-settings, as on macOS, and lives in its own process.
 
 #![cfg(windows)]
 #![deny(unsafe_code)]

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/mojito-core", "crates/mojito-macos", "crates/mojito-windows", "crates/mojito"]
+members = ["crates/mojito-core", "crates/mojito-macos", "crates/mojito-windows", "crates/mojito-settings", "crates/mojito"]
 # A bare `cargo build` targets the current OS only: the bin picks its platform
 # crate through target-specific dependencies. The platform crates stay
 # members so `cargo build -p mojito-macos` / `-p mojito-windows` work.
-default-members = ["crates/mojito-core", "crates/mojito"]
+default-members = ["crates/mojito-core", "crates/mojito-settings", "crates/mojito"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,16 @@ edition = "2024"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 arc-swap = "1"
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "software-renderer-path",
+    "accessibility",
+    "unstable-winit-030",
+] }
 objc2 = "0.6.4"
 objc2-app-kit = "0.3.2"
 objc2-core-foundation = "0.3.2"
@@ -43,15 +53,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[patch.'https://github.com/anomalyco/rune']
-# Vendored rune (see vendor/rune/README-mojito.md): smaller text and image
-# atlas pages (512), everything else identical to rev 092dec2.
-rune = { path = "vendor/rune/crates/rune" }
-rune-kit = { path = "vendor/rune/crates/rune-kit" }
-rune-theme-opencode = { path = "vendor/rune/themes/opencode" }
-rune-motion = { path = "vendor/rune/crates/rune-motion" }
-rune-staging = { path = "vendor/rune/crates/rune-staging" }
-
 [profile.release]
 strip = true
 lto = "thin"
+
+[profile.release.build-override]
+strip = false

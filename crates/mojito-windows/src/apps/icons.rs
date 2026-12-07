@@ -24,6 +24,13 @@ impl IconCache {
     }
 }
 
+pub fn rgba(path: &str, size: usize) -> Option<Vec<u8>> {
+    let icon = load_file_icon(path)?;
+    let pixels = icon_pixels(icon, size as i32);
+    DestroyIcon(icon);
+    pixels
+}
+
 impl Drop for IconCache {
     fn drop(&mut self) {
         for icon in self.icons.values().flatten() {

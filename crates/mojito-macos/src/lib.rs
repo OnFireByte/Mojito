@@ -1,4 +1,4 @@
-//! All macOS contact lives here. No rune types, no engine logic; the engine
+//! All macOS contact lives here. No UI framework types, no engine logic; the engine
 //! consumes RawKey and emits Actions, this crate produces and applies them.
 
 pub mod apps;

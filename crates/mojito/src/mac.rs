@@ -1,5 +1,5 @@
 //! macOS wiring. Decisions live in mojito-core, macOS contact in
-//! mojito-macos, the settings pixels in ui_settings. Two threads: the tap
+//! mojito-macos, the settings window in mojito-settings. Two threads: the tap
 //! thread owns the engine; this process's main thread runs AppKit and drains
 //! the bridges.
 
@@ -19,8 +19,6 @@ use mojito_macos::keyboard::{layout, taps, tis};
 use mojito_macos::shell::app;
 use mojito_macos::shell::switcher::{Mode, Row, Switcher};
 use mojito_macos::shell::{native_switcher, permission, status_item};
-
-use crate::ui_settings;
 
 /// Generous bounds so the engine's `try_send` never drops in practice while
 /// the tap callback still cannot block.
@@ -94,7 +92,7 @@ fn run_verb(verb: &str, mut args: impl Iterator<Item = String>) {
             // delivery and can drop the event.
             std::thread::sleep(Duration::from_millis(60));
         }
-        "settings" => ui_settings::run_child(),
+        "settings" => mojito_settings::run(crate::settings_path()),
         "windows" => mojito_macos::shell::diagnostics::windows(),
         "sources" => {
             for source in tis::enabled() {

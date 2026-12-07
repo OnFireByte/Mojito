@@ -1,5 +1,5 @@
 //! Pure domain core: key identities, the key engine, binding tables, label
-//! assignment, config model, overlay placement math. No macOS, no rune, no
+//! assignment, config model, overlay placement math. No macOS, no UI framework, no
 //! I/O except the settings store. Everything here is testable on any OS.
 
 pub mod bridge;
