@@ -1,13 +1,14 @@
-// make-icon.swift — builds the Mojito icons from the 64x64 pixel art
-// (docs/icon/mojito.png).
+// make-icon.swift — builds every shipped Mojito icon from the art in docs/icon.
 //
 // Usage: swift scripts/make-icon.swift
 //
-// Renders every size with nearest-neighbor sampling (no smoothing, so pixels
-// stay crisp), composites it on a dark rounded-square canvas, writes
-// AppIcon.iconset/, compiles Mojito.icns with iconutil, refreshes the 1024px
-// docs/icon/mojito-appicon.png master, and emits the bare art as menu-bar
-// sprites (app/assets/mojito-status-{16,32}.png) for the status item.
+// Sources:
+//   mojito-appicon.png   1024px master, on Apple's icon grid (824px tile)
+//   mojito-small.svg     simplified art for 32px and below, where the master blurs
+//   mojito-menubar.svg   single-color menu-bar glyph on an 18pt canvas
+//
+// Outputs: docs/icon/AppIcon.iconset and Mojito.icns, app/mojito.ico, the
+// menu-bar and Windows tray images in app/assets, and the settings window logo.
 
 import AppKit
 
@@ -15,115 +16,62 @@ let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
 let iconDir = root.appendingPathComponent("docs/icon")
-let srcPath = iconDir.appendingPathComponent("mojito.png")
+let assetsDir = root.appendingPathComponent("app/assets")
 let iconsetPath = iconDir.appendingPathComponent("AppIcon.iconset")
 let icnsPath = iconDir.appendingPathComponent("Mojito.icns")
 
-guard let srcData = try? Data(contentsOf: srcPath),
-      let src = NSBitmapImageRep(data: srcData) else {
-    fatalError("cannot read \(srcPath.lastPathComponent)")
-}
-let srcW = src.pixelsWide
-let srcH = src.pixelsHigh
-
-// flatten source pixels once; colorAt/setColor use top-down coordinates
-var colors: [NSColor] = []
-colors.reserveCapacity(srcW * srcH)
-for y in 0..<srcH {
-    for x in 0..<srcW {
-        colors.append(src.colorAt(x: x, y: y) ?? NSColor.clear)
+func load(_ name: String) -> NSImage {
+    guard let image = NSImage(contentsOf: iconDir.appendingPathComponent(name)), image.isValid else {
+        fatalError("cannot read docs/icon/\(name)")
     }
+    return image
 }
 
-let artFraction: CGFloat = 832.0 / 1024.0 // art size relative to canvas
-let cornerFraction: CGFloat = 232.0 / 1024.0 // rounded-square corner radius
-let circleFraction: CGFloat = 396.0 / 1024.0 // backdrop circle radius
-let bgColor = NSColor(red: 0x0C / 255.0, green: 0x15 / 255.0, blue: 0x11 / 255.0, alpha: 1)
-let circleColor = NSColor(red: 0x17 / 255.0, green: 0x27 / 255.0, blue: 0x1E / 255.0, alpha: 1)
+let master = load("mojito-appicon.png")
+let small = load("mojito-small.svg")
+let menubar = load("mojito-menubar.svg")
 
-func render(_ size: Int) -> NSBitmapImageRep {
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+/// PNG of `image` at `size` px. `crop` trims that fraction off every side.
+func png(_ image: NSImage, _ size: Int, crop: CGFloat = 0) -> Data {
+    let context = CGContext(
+        data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.interpolationQuality = .high
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    let full = CGFloat(size) / (1 - 2 * crop)
+    image.draw(in: NSRect(x: -full * crop, y: -full * crop, width: full, height: full))
+    return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+}
 
-    let f = CGFloat(size)
-    let rounded = NSBezierPath(
-        roundedRect: NSRect(x: 0, y: 0, width: f, height: f),
-        xRadius: f * cornerFraction, yRadius: f * cornerFraction)
-    rounded.addClip()
+func appIcon(_ size: Int, crop: CGFloat = 0) -> Data {
+    size <= 32 ? png(small, size) : png(master, size, crop: crop)
+}
 
-    bgColor.setFill()
-    NSBezierPath(rect: NSRect(x: 0, y: 0, width: f, height: f)).fill()
+// Windows and the settings window have no icon grid, so drop the master's margin.
+let tileMargin: CGFloat = 92.0 / 1024.0
 
-    circleColor.setFill()
-    NSBezierPath(ovalIn: NSRect(
-        x: f / 2 - f * circleFraction, y: f / 2 - f * circleFraction,
-        width: 2 * f * circleFraction, height: 2 * f * circleFraction)
-    ).fill()
-
-    let artPx = f * artFraction
-    let scale = artPx / CGFloat(srcW)
-    let base = (f - artPx) / 2
-
-    if scale >= 1 {
-        // one fill per source pixel, spans snapped to whole device pixels
-        // so edges stay hard even at fractional scales like 6.5x
-        for sy in 0..<srcH {
-            let y0 = (base + CGFloat(srcH - 1 - sy) * scale).rounded(.toNearestOrAwayFromZero)
-            let y1 = (base + CGFloat(srcH - sy) * scale).rounded(.toNearestOrAwayFromZero)
-            guard y1 > y0 else { continue }
-            for sx in 0..<srcW {
-                let c = colors[sy * srcW + sx]
-                guard c.alphaComponent > 0 else { continue }
-                let x0 = (base + CGFloat(sx) * scale).rounded(.toNearestOrAwayFromZero)
-                let x1 = (base + CGFloat(sx + 1) * scale).rounded(.toNearestOrAwayFromZero)
-                guard x1 > x0 else { continue }
-                c.setFill()
-                NSBezierPath(rect: NSRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)).fill()
-            }
-        }
-    } else {
-        // one fill per destination pixel, sampling the nearest source pixel
-        for py in 0..<size {
-            for px in 0..<size {
-                let sx = Int(((CGFloat(px) + 0.5 - base) / scale).rounded(.down))
-                let sy = Int(((CGFloat(py) + 0.5 - base) / scale).rounded(.down))
-                guard sx >= 0, sx < srcW, sy >= 0, sy < srcH else { continue }
-                let c = colors[sy * srcW + sx]
-                guard c.alphaComponent > 0 else { continue }
-                c.setFill()
-                NSBezierPath(rect: NSRect(x: CGFloat(px), y: CGFloat(size - 1 - py), width: 1, height: 1)).fill()
-            }
-        }
+/// An .ico holding PNG-compressed images, one per size.
+func ico(_ sizes: [Int]) -> Data {
+    let images = sizes.map { appIcon($0, crop: tileMargin) }
+    var file = Data()
+    func u16(_ value: Int) { withUnsafeBytes(of: UInt16(value).littleEndian) { file.append(contentsOf: $0) } }
+    func u32(_ value: Int) { withUnsafeBytes(of: UInt32(value).littleEndian) { file.append(contentsOf: $0) } }
+    u16(0) // reserved
+    u16(1) // type: icon
+    u16(sizes.count)
+    var offset = 6 + 16 * sizes.count
+    for (size, image) in zip(sizes, images) {
+        let side = UInt8(size >= 256 ? 0 : size) // 0 means 256
+        file.append(contentsOf: [side, side, 0, 0]) // width, height, palette, reserved
+        u16(1) // planes
+        u16(32) // bits per pixel
+        u32(image.count)
+        u32(offset)
+        offset += image.count
     }
-
-    NSGraphicsContext.restoreGraphicsState()
-    return rep
-}
-
-func png(_ rep: NSBitmapImageRep) -> Data {
-    rep.representation(using: .png, properties: [:])!
-}
-
-// the bare art at an exact size: transparent, no canvas, nearest-decimated —
-// what the status item button draws
-func sprite(_ size: Int) -> NSBitmapImageRep {
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    let step = CGFloat(srcW) / CGFloat(size)
-    for py in 0..<size {
-        for px in 0..<size {
-            let sx = min(srcW - 1, Int(((CGFloat(px) + 0.5) * step).rounded(.down)))
-            let sy = min(srcH - 1, Int(((CGFloat(py) + 0.5) * step).rounded(.down)))
-            rep.setColor(colors[sy * srcW + sx], atX: px, y: py)
-        }
-    }
-    return rep
+    images.forEach { file.append($0) }
+    return file
 }
 
 // iconset members: (pixel size, filename)
@@ -137,25 +85,17 @@ let members: [(Int, String)] = [
 
 try? FileManager.default.removeItem(at: iconsetPath)
 try! FileManager.default.createDirectory(at: iconsetPath, withIntermediateDirectories: true)
-
-var cache: [Int: Data] = [:]
 for (size, name) in members {
-    let data: Data
-    if let cached = cache[size] {
-        data = cached
-    } else {
-        data = png(render(size))
-        cache[size] = data
-    }
-    try! data.write(to: iconsetPath.appendingPathComponent(name))
+    try! appIcon(size).write(to: iconsetPath.appendingPathComponent(name))
 }
-try! png(render(1024)).write(to: iconDir.appendingPathComponent("mojito-appicon.png"))
 
-// menu-bar sprites for the status item (include_bytes! from mojito-macos)
-let assetsDir = root.appendingPathComponent("app/assets")
 try! FileManager.default.createDirectory(at: assetsDir, withIntermediateDirectories: true)
-try! png(sprite(32)).write(to: assetsDir.appendingPathComponent("mojito-status-32.png"))
-try! png(sprite(16)).write(to: assetsDir.appendingPathComponent("mojito-status-16.png"))
+try! png(menubar, 18).write(to: assetsDir.appendingPathComponent("mojito-menubar-18.png"))
+try! png(menubar, 36).write(to: assetsDir.appendingPathComponent("mojito-menubar-36.png"))
+try! png(small, 32).write(to: assetsDir.appendingPathComponent("mojito-tray-32.png"))
+try! ico([16, 24, 32, 48, 64, 128, 256]).write(to: root.appendingPathComponent("app/mojito.ico"))
+try! appIcon(64, crop: tileMargin)
+    .write(to: root.appendingPathComponent("crates/mojito-settings/ui/mojito.png"))
 
 let util = Process()
 util.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")

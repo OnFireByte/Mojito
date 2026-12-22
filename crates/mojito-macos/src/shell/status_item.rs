@@ -11,20 +11,20 @@ use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSBitmapImageRep, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
 use objc2_foundation::{NSData, NSSize, NSString};
 
-/// The drink as menu-bar sprites: the 64px art nearest-decimated by
-/// scripts/make-icon.swift to the 1x/2x sizes, kept in-binary so the item
-/// works before and without the bundle.
-const STATUS_PNG_16: &[u8] = include_bytes!("../../../../app/assets/mojito-status-16.png");
-const STATUS_PNG_32: &[u8] = include_bytes!("../../../../app/assets/mojito-status-32.png");
+/// The menu-bar glyph at 1x and 2x, rendered by scripts/make-icon.swift and
+/// kept in-binary so the item works before and without the bundle.
+const MENUBAR_PNG_18: &[u8] = include_bytes!("../../../../app/assets/mojito-menubar-18.png");
+const MENUBAR_PNG_36: &[u8] = include_bytes!("../../../../app/assets/mojito-menubar-36.png");
 
-/// The status item image: the 32px sprite plus the 16px one as the 1x
-/// representation, drawn at 16pt. None if AppKit cannot decode the embedded
-/// PNGs, which would mean a build missing the generated assets.
-fn drink_image() -> Option<Retained<NSImage>> {
-    let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(STATUS_PNG_32))?;
-    let small = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(STATUS_PNG_16))?;
+/// The status item image, drawn at 18pt. A template, so AppKit tints it for
+/// light and dark menu bars. None if AppKit cannot decode the embedded PNGs,
+/// which would mean a build missing the generated assets.
+fn menubar_image() -> Option<Retained<NSImage>> {
+    let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(MENUBAR_PNG_36))?;
+    let small = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(MENUBAR_PNG_18))?;
     image.addRepresentation(&small);
-    image.setSize(NSSize::new(16.0, 16.0));
+    image.setSize(NSSize::new(18.0, 18.0));
+    image.setTemplate(true);
     Some(image)
 }
 
@@ -112,7 +112,7 @@ pub fn install(on_action: impl Fn(MenuAction) + 'static) -> Result<(), String> {
     let button = item
         .button(mtm)
         .ok_or("status item button is unavailable")?;
-    let image = drink_image().ok_or("the status sprite did not decode")?;
+    let image = menubar_image().ok_or("the menu-bar glyph did not decode")?;
     button.setImage(Some(&image));
     button.setToolTip(Some(&NSString::from_str("Mojito")));
     item.setMenu(Some(&menu));
@@ -127,7 +127,7 @@ pub fn install(on_action: impl Fn(MenuAction) + 'static) -> Result<(), String> {
 }
 
 /// Badge the item when self-heal reinstalls the hidutil mapping.
-/// NSStatusItem has no badge API; an "!" beside the drink is the honest signal.
+/// NSStatusItem has no badge API; an "!" beside the glyph is the honest signal.
 pub fn set_needs_attention(flag: bool) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;

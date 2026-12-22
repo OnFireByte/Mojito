@@ -36,7 +36,7 @@ thread_local! {
     static TRAY: RefCell<Option<TrayState>> = const { RefCell::new(None) };
 }
 
-const STATUS_PNG_32: &[u8] = include_bytes!("../../../../app/assets/mojito-status-32.png");
+const TRAY_PNG_32: &[u8] = include_bytes!("../../../../app/assets/mojito-tray-32.png");
 
 pub fn install(hwnd: HWND) -> Result<(), String> {
     if TRAY.with_borrow(|slot| slot.is_some()) {
@@ -179,7 +179,7 @@ fn tray_icon() -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
     // SAFETY: the PNG bytes are a static, live slice.
     let icon = {
         CreateIconFromResourceEx(
-            STATUS_PNG_32,
+            TRAY_PNG_32,
             1,
             0x0003_0000,
             32,
